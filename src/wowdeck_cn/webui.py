@@ -32,7 +32,7 @@ from wowdeck_cn.env import (
     load_state,
     save_state,
 )
-from wowdeck_cn.heybox import find_heybox_exe, register_heybox_shortcut
+from wowdeck_cn.discovery import MODES, choose_environment, find_heybox_exe, for_exe, mode_paths, scan, target_game
 from wowdeck_cn.maintenance import (
     backup_wow_data,
     list_backups,
@@ -49,10 +49,7 @@ from wowdeck_cn.remote_assist import (
     stop_remote_assist,
 )
 from wowdeck_cn.steam import (
-    install_controller_template,
     list_installed_ge_protons,
-    register_battlenet_shortcut,
-    register_direct_launch_shortcut,
     restart_steam_safely,
 )
 from wowdeck_cn.support import append_log, export_support_bundle
@@ -64,10 +61,14 @@ from wowdeck_cn.updater import (
     perform_self_update,
 )
 from wowdeck_cn.workflows import (
+    artwork_ids,
     load_effective_manifest,
+    mount_heybox,
+    repair_shortcuts,
     resolve_ordered_mirrors,
     run_phase1_prepare_battlenet,
     run_phase2_setup_forever,
+    save_environment,
 )
 
 
@@ -249,10 +250,17 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
     """构建前端一次性渲染所需的完整状态快照。"""
     state = load_state(paths)
     manifest = load_addons_manifest()
-    diags = run_diagnostics(paths, state)
+    inventory = scan(paths, state)
+    diags = run_diagnostics(paths, state, inventory)
+    mode = state.extra.get("environment_mode", "reuse")
+    all_installs = scan(paths) if mode == "isolated" else inventory
     protons = list_installed_ge_protons(paths)
-    wowf = find_wow_forever_dir(paths, state)
-    bnet = find_battlenet_exe(paths, state)
+    wowf = find_wow_forever_dir(paths, state, inventory=inventory)
+    bnet = find_battlenet_exe(paths, state, inventory=inventory)
+    heybox = find_heybox_exe(paths, state, inventory=inventory)
+    active = mode_paths(paths, state)
+    if bnet:
+        active = for_exe(active, bnet)
     mirrors, _, _ = load_effective_mirrors(paths)
     backups = list_backups(paths)
     assist = get_assist_status(paths)
@@ -319,11 +327,19 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
         },
         "paths": {
             "game_base_dir": str(paths.game_base_dir),
-            "prefix_dir": str(paths.prefix_dir),
+            "prefix_dir": str(active.prefix_dir),
             "steam_root": str(paths.steam_root),
         },
         "state": state.to_dict(),
+        "environment": {
+            "mode": mode,
+            "modes": MODES,
+            "candidates": all_installs.as_dict(),
+            "configured": "environment_mode" in state.extra,
+            "addon_count": sum(p.is_dir() for p in (wowf / "Interface/AddOns").glob("*")) if wowf else 0,
+        },
         "detected": {
+            "heybox_exe": str(heybox or ""),
             "proton_name": protons[0] if protons else (state.proton_name or ""),
             "wow_forever_dir": str(wowf) if wowf else "",
             "battlenet_exe": str(bnet) if bnet else "",
@@ -401,6 +417,7 @@ def pick_host_path(kind: str = "directory", pattern: str = "*") -> Dict[str, Any
 
 
 ACTION_TITLES = {
+    "environment": "选择已有环境",
     "phase1": "阶段一：备好容器与国服战网",
     "phase2": "阶段二：插件、画质与直进配置",
     "restart_steam": "安全关闭 Steam",
@@ -437,6 +454,13 @@ def dispatch_action(
     """执行具体业务动作，统一支持真实执行与 Dry-Run 安全预演。"""
     state = load_state(paths)
 
+    if action == "environment":
+        proposed = choose_environment(paths, state, params.get("mode"), bnet=params.get("bnet"),
+                                      wow=params.get("wow"), heybox=params.get("heybox"))
+        if not dry_run:
+            save_environment(paths, proposed, ui)
+        return {"summary": "预演通过，未保存选择" if dry_run else "已保存选择并检查 Steam 游戏库封面"}
+
     if action == "phase1":
         res = run_phase1_prepare_battlenet(
             paths,
@@ -450,7 +474,7 @@ def dispatch_action(
 
     if action == "phase2":
         wow_override = Path(params["wow_dir"]).expanduser() if params.get("wow_dir") else None
-        if dry_run and not wow_override and not find_wow_forever_dir(paths, state):
+        if dry_run and not wow_override and not find_wow_forever_dir(paths, state, strict=True):
             profile_id = params.get("profile") or state.profile_id
             preset_id = params.get("preset") or state.graphics_preset
             ui.log("预演模式：未在本机检测到 _forever_，使用演示路径推演阶段二流程...")
@@ -475,6 +499,7 @@ def dispatch_action(
             profile_id=params.get("profile") or state.profile_id,
             graphics_preset=params.get("preset") or state.graphics_preset,
             wow_dir_override=wow_override,
+            overwrite=params.get("overwrite") is True,
             install_decky_input=bool(params.get("install_decky_input", True)),
             decky_manager_id=params.get("decky_manager", "skip"),
             sgdb_api_key=params.get("sgdb_key") or None,
@@ -496,11 +521,10 @@ def dispatch_action(
             ui.log(f"预演模式：将按当前镜像源更新套餐 [{profile}] 的全部固化插件。")
             ui.info("插件更新预演", f"目标套餐: {profile}\n将自动校验 .toc 并安全覆盖安装（预演未修改文件）。")
             return {"summary": "插件更新预演完成"}
-        wow_dir = Path(params["wow_dir"]).expanduser() if params.get("wow_dir") else find_wow_forever_dir(paths, state)
-        if not wow_dir or not wow_dir.is_dir():
-            raise FileNotFoundError("未检测到 _forever_ 目录，请先在“概览与启程”中指定游戏目录。")
+        wow_dir = target_game(paths, state, params.get("wow_dir"))
         mirrors = resolve_ordered_mirrors(paths, state, ui)
         manifest = load_effective_manifest(paths, mirrors)
+        backup_wow_data(paths, wow_dir)
         report = install_profile_addons(
             wow_dir, profile, mirrors, paths.cache_dir, manifest=manifest, status_cb=ui.log
         )
@@ -516,9 +540,8 @@ def dispatch_action(
         if dry_run:
             ui.info("画质档位预演", f"将幂等合并 {GRAPHICS_PRESETS[preset][0]} 至 Config.wtf（预演未修改文件）。")
             return {"summary": "画质档位预演完成"}
-        wow_dir = Path(params["wow_dir"]).expanduser() if params.get("wow_dir") else find_wow_forever_dir(paths, state)
-        if not wow_dir or not wow_dir.is_dir():
-            raise FileNotFoundError("未检测到 _forever_ 目录，请先指定游戏目录。")
+        wow_dir = target_game(paths, state, params.get("wow_dir"))
+        backup_wow_data(paths, wow_dir)
         cfg, count = apply_graphics_preset(wow_dir, preset)
         state.graphics_preset = preset
         save_state(paths, state)
@@ -543,9 +566,8 @@ def dispatch_action(
             return {"summary": "ZIP 导入预演完成"}
         if not zip_path.is_file():
             raise FileNotFoundError(f"找不到插件压缩包: {zip_path}")
-        wow_dir = Path(params["wow_dir"]).expanduser() if params.get("wow_dir") else find_wow_forever_dir(paths, state)
-        if not wow_dir or not wow_dir.is_dir():
-            raise FileNotFoundError("未检测到 _forever_ 目录，请先指定游戏目录。")
+        wow_dir = target_game(paths, state, params.get("wow_dir"))
+        backup_wow_data(paths, wow_dir)
         folders = install_addon_zip(zip_path, wow_dir)
         ui.info("本地插件导入成功", f"已安装至 AddOns：{', '.join(folders)}")
         return {"summary": f"已导入 {len(folders)} 个插件目录"}
@@ -560,27 +582,14 @@ def dispatch_action(
         return {"summary": "CurseForge 安装完成"}
 
     if action == "mount_heybox":
-        if dry_run:
-            ui.info("黑盒工坊挂载预演", f"将把黑盒工坊挂载到固定容器 {paths.prefix_dir} 并补齐中文字体（预演未修改文件）。")
-            return {"summary": "黑盒工坊挂载预演完成"}
-        exe_path = Path(params["exe"]).expanduser() if params.get("exe") else find_heybox_exe(paths, state)
-        if not exe_path or not exe_path.is_file():
-            raise FileNotFoundError("未找到黑盒工坊 .exe，请点击「选 .exe」选择下载好的安装包。")
-        protons = list_installed_ge_protons(paths)
-        proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
-        hb_appid, fonts = register_heybox_shortcut(paths, exe_path, proton_name, sgdb_api_key=state.extra.get("sgdb_api_key"))
-        state.extra["heybox_exe"] = str(exe_path)
-        state.extra["heybox_appid"] = hb_appid
-        save_state(paths, state)
-        ui.info("黑盒工坊挂载完成", f"AppID: {hb_appid}\n已补齐容器内中文字体 {len(fonts)} 个，重启 Steam 后即可打开。")
-        return {"summary": "黑盒工坊挂载完成"}
+        mount_heybox(paths, state, ui, params.get("exe"), dry_run)
+        return {"summary": "挂载预演完成" if dry_run else "黑盒工坊挂载完成"}
 
     if action == "apply_artwork":
         if dry_run:
-            ui.info("封面配置预演", "将按 本地目录 > SteamGridDB > 零依赖锻金封面 顺序写入 Steam grid 目录（预演未修改文件）。")
+            ui.info("封面配置预演", "将按 本地目录 > SteamGridDB > 内置社区原图 顺序写入 Steam grid 目录（预演未修改文件）。")
             return {"summary": "封面写入预演完成"}
-        bnet_id = state.extra.get("bnet_appid")
-        wowf_id = state.extra.get("wowf_appid")
+        bnet_id, wowf_id = artwork_ids(paths, state)
         if not bnet_id and not wowf_id:
             raise RuntimeError("尚未记录 Steam 快捷方式 AppID，请先执行阶段一/阶段二或“一键修复”。")
         sgdb_key = params.get("sgdb_key") or state.extra.get("sgdb_api_key")
@@ -601,9 +610,7 @@ def dispatch_action(
         if dry_run:
             ui.info("备份预演", f"将打包 AddOns 与 WTF 保存至 {paths.backup_dir}（预演未修改文件）。")
             return {"summary": "备份预演完成"}
-        wow_dir = Path(params["wow_dir"]).expanduser() if params.get("wow_dir") else find_wow_forever_dir(paths, state)
-        if not wow_dir or not wow_dir.is_dir():
-            raise FileNotFoundError("未检测到 _forever_ 目录。")
+        wow_dir = target_game(paths, state, params.get("wow_dir"))
         arc = backup_wow_data(paths, wow_dir)
         ui.info("备份完成", f"已保存至:\n{arc}")
         return {"summary": f"已创建备份 {arc.name}"}
@@ -613,32 +620,16 @@ def dispatch_action(
         if dry_run:
             ui.info("还原预演", f"将从 {archive.name} 还原 AddOns 与 WTF（预演未修改文件）。")
             return {"summary": "还原预演完成"}
-        wow_dir = find_wow_forever_dir(paths, state)
-        if not wow_dir or not wow_dir.is_dir():
-            raise FileNotFoundError("未检测到 _forever_ 目录。")
+        wow_dir = target_game(paths, state, params.get("wow_dir"))
         restored = restore_wow_backup(archive, wow_dir)
         ui.info("还原成功", f"已恢复 {len(restored)} 个文件/目录。")
         return {"summary": f"已还原 {len(restored)} 项"}
 
     if action == "repair":
         if dry_run:
-            ui.info("一键修复预演", "将刷新桌面图标、重写战网与直进快捷方式、重绑 GE-Proton 并恢复手柄模板（预演未修改文件）。")
+            ui.info("一键修复预演", "将刷新桌面图标、补齐缺失的快捷方式、游戏库封面和手柄模板（预演未修改文件）。")
             return {"summary": "一键修复预演完成"}
-        ensure_desktop_shortcuts(paths)
-        bnet_exe = find_battlenet_exe(paths, state)
-        if not bnet_exe:
-            raise FileNotFoundError("未检测到 Battle.net.exe，请先完成阶段一。")
-        protons = list_installed_ge_protons(paths)
-        proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
-        b_id = register_battlenet_shortcut(paths, bnet_exe, proton_name)
-        w_id, _ = register_direct_launch_shortcut(paths, bnet_exe, proton_name)
-        apply_shortcut_artwork(paths, b_id, theme="battlenet", sgdb_api_key=state.extra.get("sgdb_api_key"))
-        apply_shortcut_artwork(paths, w_id, theme="wow_forever", sgdb_api_key=state.extra.get("sgdb_api_key"))
-        install_controller_template(paths)
-        state.extra["bnet_appid"] = b_id
-        state.extra["wowf_appid"] = w_id
-        save_state(paths, state)
-        ui.info("修复完成", f"已刷新快捷方式（{proton_name}）、封面、手柄模板与桌面图标。")
+        repair_shortcuts(paths, state, ui)
         return {"summary": "一键修复完成"}
 
     if action == "refresh_desktop":
@@ -654,7 +645,7 @@ def dispatch_action(
         if dry_run:
             ui.info("卸载预演", f"将清理快捷方式、手柄模板与缓存（remove_prefix={remove_prefix}，预演未删除任何文件）。")
             return {"summary": "卸载预演完成"}
-        removed = uninstall_toolbox(paths, remove_prefix_and_game=remove_prefix)
+        removed = uninstall_toolbox(mode_paths(paths, state), remove_prefix_and_game=remove_prefix)
         ui.info("卸载完成", "\n".join(removed) if removed else "未发现需要清理的项目")
         return {"summary": "卸载清理完成"}
 

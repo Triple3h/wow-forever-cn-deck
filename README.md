@@ -1,5 +1,7 @@
 # wow-forever-cn-deck
 
+[更新日志](CHANGELOG.md) · [版本维护](#版本维护)
+
 > 专为 **Steam Deck（SteamOS / Bazzite）×《魔兽世界：无限》（World of Warcraft: Forever）国服** 打造的一条龙自动安装、手柄 UI 布局与维护工具箱。
 
 本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与三模中文界面（桌面模式默认弹出**魔兽世界风独立桌面启动器**，支持 macOS 本地预览，SSH / 终端自动切换中文交互菜单，亦保留 `--ui zenity` 向导）。
@@ -9,11 +11,11 @@
 ## 核心特性
 
 * **一条龙两段式向导（开机即玩）**
-  * **阶段一**：自动装好 GE-Proton、下载国服战网、创建固定容器路径（`~/Games/WoWForeverCN/pfx`，告别随机 `compatdata` 找不到目录）、写入 Steam 快捷方式并自动注入 `--setregion=CN` 国服区域参数与游戏库封面。
-  * **阶段二**：自动定位 `_forever_` 客户端目录，一键安装所选手柄插件套餐、幂等写入 Steam Deck 1280×800 画质与手柄 CVar 预设、生成「**魔兽世界：无限 (国服直进)**」冷启动延迟拉起 `WoWF` 快捷方式、自动写入 Steam 游戏库封面（支持 SteamGridDB API / 本地自定义图 / 零依赖开箱封面）、写入预调手柄模板，并可一键装齐 `WoWDeck-Input`（中文输入与背键语音转文字）以及 `FrostDeck` / `WoWDeck`（游戏模式侧边栏插件管理）。
+  * **阶段一** 优先复用已有战网、原 Proton 容器和 Steam 入口。缺少战网时才准备安装器，新建战网入口会附带国服参数。
+  * **阶段二** 定位 `_forever_` 后备份插件与配置，按需补齐手柄模板、插件、游戏入口和中文输入。已有插件和设置默认保留。
 * **CurseForge & 黑盒工坊双支持**
   * 一键下载并配置 Overwolf 官方 **CurseForge Linux AppImage**（`~/Applications/CurseForge.AppImage` + 桌面图标），方便安装 `DeckUIForever`、`DeckKit`、`DeckSuite Classic` 等成品组合。
-  * 支持将 **黑盒工坊（Windows 版 `.exe`）** 一键挂载到与魔兽世界**完全相同的固定 Proton 容器**（免去 Protontricks 折腾），并自动向容器 `windows/Fonts/` 复制系统中文字体，彻底解决中文界面显示豆腐块问题。
+  * **黑盒工坊** 可挂载已安装的主程序或 Windows 安装包，补齐缺失的中文字体。已安装程序优先沿用自己的 Proton 容器，新安装包优先使用战网容器。
 * **三套手柄 UI 套餐任选**
   1. **DeckUIForever 轻量开箱套装**（默认推荐）：`DeckUIForever` + `DeckForeverAddon`，类 FF14 紧凑手柄 UI，进游戏输 `/df` 即可微调。
   2. **ConsolePort 经典深度手柄套装**：`ConsolePort` + `DeckForeverAddon`，并支持本地 ZIP 一键导入 `OPie` / `DynamicCam` / `Dialogue UI` 或国内整合包。
@@ -54,10 +56,33 @@ bash install.sh
 
 ---
 
-## 两段式使用流程
+## 已经装过战网或魔兽世界
 
-1. **运行【阶段一】**：脚本自动装好 GE-Proton、下载国服战网并在 Steam 库添加 **「国服战网 (Battle.net CN)」**。
-2. **重启 Steam，手动登录与下载游戏**：打开 **「国服战网 (Battle.net CN)」** 登录国服账号，选中 **《魔兽世界》：“无限”** 点击安装。
+打开工具箱时会扫描 Steam 库、常见存储卡目录、非 Steam 快捷方式及上次保存的路径。首次发现已有环境时，网页会显示选择窗口。也可以从顶部的「已有环境」或终端菜单重新选择。
+
+| 配置方式 | 适用场景 |
+| --- | --- |
+| 复用已有环境 | 保留已有入口及其启动参数，缺什么补什么。已有战网和《无限》可直接进入网页第三步。 |
+| 仅配置手柄和插件 | 保留原启动方式，只给已有的《无限》入口补图，不创建快捷方式。跳过战网和 Decky。 |
+| 独立安装 | 单独使用 `~/Games/WoWForeverCN/isolated/pfx`，请在这个容器的虚拟 C 盘里安装游戏。重复运行会沿用该独立环境。 |
+
+- 每项都可选择候选路径、浏览文件或手动输入。多份安装时请确认对应的战网和游戏。战网只检测程序路径，请自行确认账号和区域。若仅有游戏文件，在战网内定位已有的 `World of Warcraft` 目录即可。
+- 保存选择会记录所选路径，并给能匹配的 Steam 入口补图。执行安装前请退出游戏和 Steam。阶段二会先备份已有 `Interface/AddOns` 与 `WTF`，默认跳过同名插件、保留已有 `Config.wtf` 和账号设置。若要启用新的画质或手柄参数，勾选覆盖选项。单独的插件更新与 ZIP 导入会在备份后替换同名插件。
+- 只配置 `_forever_`。其他版本仅展示。找不到上次选择的安装时请检查存储卡或重新选择。未使用标准 Proton 布局且无法从快捷方式推断原容器时，建议选择「仅配置手柄和插件」。
+- 卸载只移除有创建记录且身份匹配的快捷方式。老版本未记录归属的入口和容器会保留。黑盒工坊在「更多工具」中单独挂载，安装完成后重新挂载可切换到主程序。
+
+## Steam 游戏库封面
+
+在 Steam Deck 打开工具箱、保存环境选择、执行安装或一键修复时，工具箱会按实际快捷方式 AppID 给战网和《魔兽世界：无限》补齐竖版封面、最近游玩的横图、详情页背景和标志。图片来自 [SteamGridDB，随包附带原图及来源](assets/steam/README.md)，离线可用，无需 API Key。重启 Steam 后即可查看。
+
+- 《无限》的横竖封面使用同系列的 World of Warcraft Forever 原图。自动补图会升级旧版渐变占位图和与旧版默认图完全一致的暗夜精灵竖图，保留其他自定义图片。只识别到游戏文件时，需先有对应的 Steam 入口才能显示封面。
+- 多份安装无法确定目标时，请在「已有环境」中选择路径。只读检测、诊断和预演不会写入图片。
+- 如需主动换图，可使用「更多工具 → 自定义游戏库封面」或下方的命令。
+
+## 首次安装流程
+
+1. **运行阶段一**。工具箱会复用已装兼容层，准备国服战网安装器和 Steam 入口。
+2. **重启 Steam 并登录战网**。选中《魔兽世界：无限》，已有游戏请先定位，缺少游戏再安装。
 3. **运行【阶段二】**：下载完成后重新打开工具箱执行阶段二，选择心仪的手柄 UI 套餐与画质档位。
 4. **切回游戏模式开玩**：
    * 直接点击 Steam 库里的 **「魔兽世界：无限 (国服直进)」** 自动拉起 `WoWF`。
@@ -68,6 +93,16 @@ bash install.sh
 ## 常用命令行子命令（进阶玩家）
 
 ```bash
+# 只读列出已有安装
+python3 wowdeck-cn.py environment
+
+# 选择并保存环境，可在命令前加 --dry-run 预演
+python3 wowdeck-cn.py environment --mode reuse --bnet "/path/to/Battle.net.exe" --wow-dir "/path/to/_forever_" --heybox "/path/to/heyboxwow.exe"
+# 或仅配置游戏，保留现有启动方式
+python3 wowdeck-cn.py environment --mode addons --wow-dir "/path/to/_forever_"
+# 或选择独立容器，之后再运行 phase1
+python3 wowdeck-cn.py environment --mode isolated
+
 # 环境健康自检
 python3 wowdeck-cn.py diagnose
 
@@ -81,11 +116,13 @@ python3 wowdeck-cn.py install-decky frostdeck
 # 一键安装 CurseForge Linux 客户端 (AppImage)
 python3 wowdeck-cn.py install-curseforge
 
-# 将黑盒工坊挂载到与魔兽相同的 Proton 容器，并自动补齐中文字体防方块
+# 自动寻找已安装的黑盒工坊并补齐中文字体，首次安装时可指定安装包
+python3 wowdeck-cn.py mount-heybox
 python3 wowdeck-cn.py mount-heybox --exe ~/Downloads/HeyboxWowSetup.exe
 
-# 配置 Steam 游戏库封面（传入 --sgdb-key 自动拉 SteamGridDB，不传则生成零依赖开箱封面）
-python3 wowdeck-cn.py apply-artwork --sgdb-key <你的SteamGridDB_Key>
+# 手动替换指定游戏的封面。可加 --sgdb-key 在线取图，或用 --artwork-dir 导入本地图片
+python3 wowdeck-cn.py apply-artwork --theme battlenet
+python3 wowdeck-cn.py apply-artwork --theme wow_forever
 
 # 导入任意本地插件 ZIP（自动识别多层嵌套 .toc）
 python3 wowdeck-cn.py import-zip ~/Downloads/OPie.zip
@@ -121,6 +158,14 @@ python3 wowdeck-cn.py restore ~/Games/WoWForeverCN/backups/wow-forever-backup-xx
 ```
 
 ---
+
+## 版本维护
+
+开发时把玩家能感知的改动写到 [CHANGELOG.md](CHANGELOG.md) 的「未发布」下。修复问题递增补丁号，新增功能递增次版本号，重大不兼容变更递增主版本号。
+
+1. 准备发版时，在「未发布」下方插入 `## X.Y.Z - YYYY-MM-DD`，把这批改动归到新版本。标题后的第一段用一句话概括变化，工具箱检查更新时会显示这段话。
+2. 运行 `python3 scripts/sync_version.py`，同步 `version.json`、Python 运行版本和 `pyproject.toml`。用 `python3 scripts/sync_version.py --check` 可只读检查，CI 也会执行。
+3. 运行 `PYTHONPATH=src python3 -m unittest discover -s tests -v`。发版时将代码、资源、日志和同步后的版本文件一起合入 `main`。旧客户端通过远端 `version.json` 判断是否有新版本。
 
 ## 项目结构
 

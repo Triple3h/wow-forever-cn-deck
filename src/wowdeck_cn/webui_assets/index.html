@@ -26,6 +26,7 @@
       </div>
 
       <div class="topbar-right">
+        <button class="ghost-btn" id="btnEnvironment" type="button">已有环境</button>
         <button class="ghost-btn" id="btnDryRunToggle" type="button" title="切换安全模拟模式">
           <span class="status-dot" id="dryRunDot"></span>
           <span id="dryRunLabel">正式模式</span>
@@ -105,16 +106,16 @@
                   <span class="pane-state" id="pane1State">待执行</span>
                 </div>
                 <p class="pane-desc">
-                  点击后会自动下载固化版兼容层、配置独立容器目录，并将“国服战网”添加到你的 Steam 游戏库。整个过程全自动，预计需要 1 到 3 分钟。
+                  优先复用战网和原有 Steam 入口。缺少战网时才准备安装器。请先退出 Steam，避免客户端覆盖新入口。
                 </p>
                 <ul class="manifest-list">
                   <li>
                     <span class="m-key">兼容层</span>
-                    <span class="m-val">GE-Proton11-20（已锁定稳定版）</span>
+                    <span class="m-val">优先沿用原有兼容层</span>
                   </li>
                   <li>
                     <span class="m-key">启动配置</span>
-                    <span class="m-val">自动注入国服区域参数，并安装 Steam Deck 手柄模板</span>
+                    <span class="m-val">新建入口使用国服参数，已有入口保留原设置</span>
                   </li>
                   <li>
                     <span class="m-key">游戏目录</span>
@@ -145,7 +146,7 @@
                   </li>
                   <li>
                     <span class="m-key">2. 安装游戏</span>
-                    <span class="m-val">登录国服账号，选中《魔兽世界：无限》并按默认路径完成安装。</span>
+                    <span class="m-val">已有游戏请选择定位游戏，指向 World of Warcraft。缺少《无限》时再下载。</span>
                   </li>
                   <li>
                     <span class="m-key">3. 回到助手</span>
@@ -249,8 +250,8 @@
             <h2 class="tool-group-title">插件与客户端扩展</h2>
             <div class="tool-grid">
               <button class="tool-row" id="tileHeybox" type="button">
-                <span class="tool-name">安装黑盒工坊</span>
-                <span class="tool-desc">复用同一容器直接识别游戏目录，自动补齐中文字体。</span>
+                <span class="tool-name">挂载黑盒工坊</span>
+                <span class="tool-desc">沿用黑盒工坊原容器，新安装时优先使用战网容器。</span>
               </button>
               <button class="tool-row" id="tileCurseforge" type="button">
                 <span class="tool-name">安装 CurseForge 客户端</span>
@@ -276,7 +277,7 @@
               </button>
               <button class="tool-row" id="tileArtwork" type="button">
                 <span class="tool-name">自定义游戏库封面</span>
-                <span class="tool-desc">使用本地封面目录、SteamGridDB 社区图或默认封面。</span>
+                <span class="tool-desc">自动保留已有图片，也可手动替换战网和魔兽世界的封面。</span>
               </button>
               <button class="tool-row" id="tileDiag" type="button">
                 <span class="tool-name">环境健康体检</span>

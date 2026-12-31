@@ -18,6 +18,7 @@ from wowdeck_cn.net import MirrorConfig, download_file, fetch_latest_github_rele
 @dataclass
 class AddonInstallReport:
     profile_id: str
+    skipped_folders: List[str] = field(default_factory=list)
     installed_folders: List[str] = field(default_factory=list)
     succeeded_addons: List[str] = field(default_factory=list)
     installed_versions: Dict[str, str] = field(default_factory=dict)
@@ -109,9 +110,13 @@ def install_addon_zip(
     wow_forever_dir: Path,
     *,
     fallback_name: Optional[str] = None,
+    preserve_existing: bool = False,
+    skipped: Optional[List[str]] = None,
 ) -> List[str]:
     """将任意魔兽插件 ZIP 安全解压并安装到 `_forever_/Interface/AddOns/`，返回安装的目录名列表。"""
     addons_dir = wow_forever_dir / "Interface" / "AddOns"
+    if not addons_dir.resolve().is_relative_to(wow_forever_dir.resolve()):
+        raise ValueError("AddOns 指向游戏目录之外，已停止写入。")
     addons_dir.mkdir(parents=True, exist_ok=True)
 
     installed: List[str] = []
@@ -123,14 +128,23 @@ def install_addon_zip(
             raise ValueError(f"压缩包中未发现任何 .toc 插件描述文件: {zip_path.name}")
 
         for src_dir, target_name in addon_roots:
+            if target_name in ("", ".", "..") or Path(target_name).name != target_name:
+                raise ValueError("非法插件目录名")
             dst_dir = addons_dir / target_name
-            staging_dir = addons_dir / f".{target_name}.staging"
-            if staging_dir.exists():
-                shutil.rmtree(staging_dir)
-            shutil.copytree(src_dir, staging_dir)
-            if dst_dir.exists():
-                shutil.rmtree(dst_dir)
-            staging_dir.rename(dst_dir)
+            if preserve_existing and any(p.name.casefold() == target_name.casefold() for p in addons_dir.iterdir()):
+                if skipped is not None:
+                    skipped.append(target_name)
+                continue
+            if dst_dir.is_symlink():
+                raise ValueError(f"跳过符号链接插件：{target_name}")
+            with tempfile.TemporaryDirectory(dir=addons_dir) as tmp_stage:
+                staging_dir = Path(tmp_stage) / "new"
+                shutil.copytree(src_dir, staging_dir)
+                if dst_dir.exists():
+                    if preserve_existing:
+                        continue
+                    shutil.rmtree(dst_dir)
+                staging_dir.rename(dst_dir)
             installed.append(target_name)
 
     return installed
@@ -195,6 +209,7 @@ def install_profile_addons(
     manifest: Optional[Dict[str, Any]] = None,
     use_latest: bool = False,
     status_cb: Optional[Callable[[str], None]] = None,
+    preserve_existing: bool = False,
 ) -> AddonInstallReport:
     """按预设套餐批量下载并安装插件，返回详细安装报告。"""
     data = manifest or load_addons_manifest()
@@ -213,6 +228,10 @@ def install_profile_addons(
         source_type = spec.get("source_type", "github_release_or_archive")
         if source_type not in ("github_release_or_archive", "github_release", "direct_url"):
             continue
+        folder = spec.get("fallback_addon_name")
+        if preserve_existing and folder and (wow_forever_dir / "Interface/AddOns" / folder).exists():
+            report.skipped_folders.append(folder)
+            continue
         ver_hint = spec.get("pinned_version", "latest") if not use_latest else "latest"
         if status_cb:
             status_cb(f"正在安装 {name} ({ver_hint}) ...")
@@ -223,7 +242,9 @@ def install_profile_addons(
             folders = install_addon_zip(
                 zip_path,
                 wow_forever_dir,
-                fallback_name=spec.get("fallback_addon_name"),
+                fallback_name=folder,
+                preserve_existing=preserve_existing,
+                skipped=report.skipped_folders,
             )
             report.installed_folders.extend(folders)
             report.succeeded_addons.append(name)

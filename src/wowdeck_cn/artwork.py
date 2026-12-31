@@ -1,194 +1,138 @@
-"""Steam 游戏库封面/背景/Logo 自动配置（支持 SteamGridDB API、本地自定义目录与零依赖默认封面）。"""
+"""为 Steam 库中的非 Steam 游戏安装封面、背景和标志。"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
-import struct
+import tempfile
 import urllib.parse
 import urllib.request
-import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional
 
+from wowdeck_cn import get_repo_root
 from wowdeck_cn.env import DeckPaths
 from wowdeck_cn.net import USER_AGENT, download_file
 
 
 SGDB_API_BASE = "https://www.steamgriddb.com/api/v2"
+SGDB_GAMES = {"battlenet": 5248250, "wow_forever": 33707}
+GRID_SUFFIXES = {"capsule": "p", "wide": "", "hero": "_hero", "logo": "_logo"}
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 
-# SteamGridDB 标准尺寸与命名规则
-GRID_FILES = {
-    "capsule": "{appid}p.png",   # 竖版封面 (600x900)
-    "wide": "{appid}.png",       # 宽版封面 (920x430)
-    "hero": "{appid}_hero.png",  # 顶部横幅 (1920x620)
-    "logo": "{appid}_logo.png",  # 游戏 Logo
+# 旧版工具箱离线生成的六张渐变占位图。只升级内容完全一致的文件。
+LEGACY_PLACEHOLDERS = {
+    "00e33225cd1c72c1ddb2de15b133ed6a30eec42307c1d203420d5ac9968e5dd4",
+    "f4ef17d4abc10250175682ca5af60ef8fc3a6192cbfe15239a7bfd83a410e3fa",
+    "1786b9d38130addba1549411514d1bc4210a65f2c60e9be436f5b475febe9edd",
+    "325f31e57a2c9ccec92a285561bd35a076add0bb20b7f1f857301175b6dc2e77",
+    "306e3df41ea3cc721c85eafa9f66463344e7eeba99cc642b6811944e96007736",
+    "2a02ed1fc89ce098a01b87febfc6ddf015d4877eec95a602afea281c73ac35b6",
 }
 
 
 @dataclass
 class ArtworkResult:
     appid: int
-    source: str  # "steamgriddb" | "custom_dir" | "generated"
+    source: str
     written_files: List[Path] = field(default_factory=list)
 
 
 def _sgdb_get(endpoint: str, api_key: str, timeout_sec: int = 12) -> dict:
-    url = f"{SGDB_API_BASE}/{endpoint.lstrip('/')}"
     req = urllib.request.Request(
-        url,
-        headers={
-            "Authorization": f"Bearer {api_key.strip()}",
-            "User-Agent": USER_AGENT,
-        },
+        f"{SGDB_API_BASE}/{endpoint}",
+        headers={"Authorization": f"Bearer {api_key.strip()}", "User-Agent": USER_AGENT},
     )
     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _find_sgdb_game_id(queries: List[str], api_key: str) -> Optional[int]:
-    for q in queries:
-        encoded = urllib.parse.quote(q)
-        data = _sgdb_get(f"search/autocomplete/{encoded}", api_key)
-        items = data.get("data") or []
-        if items:
-            return int(items[0]["id"])
-    return None
-
-
-def _pick_first_url(payload: dict) -> Optional[str]:
-    items = payload.get("data") or []
-    for item in items:
-        url = item.get("url")
-        if url:
-            return str(url)
-    return None
-
-
-def fetch_steamgriddb_artwork(
-    grid_dir: Path,
-    appid: int,
-    search_queries: List[str],
-    api_key: str,
-) -> ArtworkResult:
-    """通过 SteamGridDB v2 API 拉取竖版封面、宽版封面、Hero 背景与 Logo。"""
-    grid_dir.mkdir(parents=True, exist_ok=True)
-    game_id = _find_sgdb_game_id(search_queries, api_key)
-    if not game_id:
-        raise RuntimeError(f"SteamGridDB 未检索到游戏: {search_queries}")
-
+def _download_image(kind: str, game_id: int, key: str, directory: Path) -> Optional[Path]:
     endpoints = {
         "capsule": f"grids/game/{game_id}?dimensions=600x900",
         "wide": f"grids/game/{game_id}?dimensions=920x430,460x215",
         "hero": f"heroes/game/{game_id}",
         "logo": f"logos/game/{game_id}",
     }
+    payload = _sgdb_get(endpoints[kind], key)
+    for item in payload.get("data") or []:
+        url = item.get("url") or ""
+        ext = Path(urllib.parse.urlsplit(url).path).suffix.lower()
+        if ext in IMAGE_EXTENSIONS and url.startswith("https://"):
+            path = download_file(url, directory / (kind + ext), timeout_sec=20)
+            with path.open("rb") as image:
+                header = image.read(12)
+            if (header.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff"))
+                    or (header.startswith(b"RIFF") and header[8:] == b"WEBP")):
+                return path
+            return None
+    return None
 
-    written: List[Path] = []
-    for kind, ep in endpoints.items():
-        try:
-            url = _pick_first_url(_sgdb_get(ep, api_key))
-            if not url:
-                continue
-            dst = grid_dir / GRID_FILES[kind].format(appid=appid)
-            download_file(url, dst, mirrors=None, timeout_sec=20)
-            written.append(dst)
-        except Exception:
+
+def _legacy_artwork(path: Path, theme: str, kind: str) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    size = path.stat().st_size
+    # 旧版暗夜精灵竖图（SteamGridDB 70819），按原文件大小和内容精确匹配。
+    if theme == "wow_forever" and kind == "capsule" and size == 1_016_253:
+        return hashlib.sha256(path.read_bytes()).hexdigest() == (
+            "6d3c77141f350b38f3e878dcef2bea6a55936779d4844a8f48e277254c066063"
+        )
+    return size < 32768 and hashlib.sha256(path.read_bytes()).hexdigest() in LEGACY_PLACEHOLDERS
+
+
+def _install(grid: Path, appid: int, directory: Path, *, theme: str = "", key: str = "",
+             only_missing: bool = False) -> ArtworkResult:
+    """按图片类型独立补齐，保留不同扩展名的自定义图。在线缺图时用随包原图。"""
+    result = ArtworkResult(appid, "bundled" if theme else "custom_dir")
+    grid.mkdir(parents=True, exist_ok=True)
+    existing = {}
+    for path in grid.iterdir():
+        if path.name.startswith(str(appid)) and path.suffix.lower() in IMAGE_EXTENSIONS:
+            existing.setdefault(path.stem, []).append(path)
+
+    online_count = 0
+    for kind, suffix in GRID_SUFFIXES.items():
+        stem = f"{appid}{suffix}"
+        old = existing.get(stem, [])
+        if only_missing and any(not _legacy_artwork(p, theme, kind) for p in old):
             continue
-
-    if not written:
-        raise RuntimeError("SteamGridDB 未返回任何可用封面资源")
-    return ArtworkResult(appid=appid, source="steamgriddb", written_files=written)
-
-
-def _make_png_bytes(width: int, height: int, top_rgb: Tuple[int, int, int], bottom_rgb: Tuple[int, int, int], accent_rgb: Tuple[int, int, int]) -> bytes:
-    """零依赖生成深邃艾泽拉斯金蓝渐变边框 PNG，作为无 API Key / 离线时的开箱封面。"""
-    border = max(4, min(width, height) // 36)
-    inner_border = border + max(2, border // 2)
-    rows = bytearray()
-    for y in range(height):
-        rows.append(0)  # PNG filter type 0
-        t = y / max(1, height - 1)
-        bg_r = int(top_rgb[0] * (1 - t) + bottom_rgb[0] * t)
-        bg_g = int(top_rgb[1] * (1 - t) + bottom_rgb[1] * t)
-        bg_b = int(top_rgb[2] * (1 - t) + bottom_rgb[2] * t)
-
-        is_y_outer = y < border or y >= height - border
-        is_y_gold = (border <= y < inner_border) or (height - inner_border <= y < height - border)
-
-        if is_y_outer:
-            rows.extend(bytes([14, 18, 28]) * width)
-            continue
-
-        row = bytearray(width * 3)
-        for x in range(width):
-            pos = x * 3
-            if x < border or x >= width - border:
-                row[pos : pos + 3] = bytes([14, 18, 28])
-            elif is_y_gold or (border <= x < inner_border) or (width - inner_border <= x < width - border):
-                row[pos : pos + 3] = bytes(accent_rgb)
-            else:
-                # 中心微弱径向提亮
-                dx = (x - width / 2) / max(1, width / 2)
-                dy = (y - height / 2) / max(1, height / 2)
-                glow = max(0.0, 1.0 - (dx * dx + dy * dy)) * 0.25
-                row[pos] = min(255, int(bg_r + accent_rgb[0] * glow))
-                row[pos + 1] = min(255, int(bg_g + accent_rgb[1] * glow))
-                row[pos + 2] = min(255, int(bg_b + accent_rgb[2] * glow))
-        rows.extend(row)
-
-    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    idat = zlib.compress(bytes(rows), level=6)
-    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
-
-
-def install_generated_artwork(
-    grid_dir: Path,
-    appid: int,
-    *,
-    theme: str = "wow_forever",
-) -> ArtworkResult:
-    """生成开箱即用的竖版/宽版/横幅默认封面（无需联网、无需 API Key）。"""
-    grid_dir.mkdir(parents=True, exist_ok=True)
-    if theme == "battlenet":
-        palette = ((12, 34, 68), (8, 18, 38), (0, 174, 255))
-    else:
-        palette = ((20, 32, 62), (10, 15, 28), (212, 168, 72))
-
-    specs = [
-        ("capsule", 300, 450),
-        ("wide", 460, 215),
-        ("hero", 640, 206),
-    ]
-    written: List[Path] = []
-    for kind, w, h in specs:
-        dst = grid_dir / GRID_FILES[kind].format(appid=appid)
-        dst.write_bytes(_make_png_bytes(w, h, *palette))
-        written.append(dst)
-    return ArtworkResult(appid=appid, source="generated", written_files=written)
+        with tempfile.TemporaryDirectory(dir=grid) as tmp:
+            source = None
+            # SteamGridDB 的通用魔兽条目混有多个版本，自动补图固定使用《无限》配套封面。
+            use_forever_cover = only_missing and theme == "wow_forever" and kind in ("capsule", "wide")
+            if key and not use_forever_cover:
+                try:
+                    source = _download_image(kind, SGDB_GAMES[theme], key, Path(tmp))
+                except (OSError, ValueError, RuntimeError, AttributeError, TypeError):
+                    key = ""  # 断网时其余图片直接用本地原图
+                if source:
+                    online_count += 1
+            if not source:
+                source = next((directory / (kind + ext) for ext in IMAGE_EXTENSIONS
+                               if (directory / (kind + ext)).is_file()), None)
+                if not source:
+                    continue
+                source = shutil.copyfile(source, Path(tmp) / source.name)
+            dst = grid / (stem + source.suffix)
+            source.replace(dst)
+            result.written_files.append(dst)
+            for prior in old:
+                if prior != dst and _legacy_artwork(prior, theme, kind):
+                    prior.unlink()
+    if online_count:
+        result.source = "steamgriddb" if online_count == len(result.written_files) else "steamgriddb + bundled"
+    return result
 
 
 def install_custom_artwork_dir(grid_dir: Path, appid: int, custom_dir: Path) -> ArtworkResult:
-    """从本地目录导入自定义封面（识别 capsule.png / wide.png / hero.png / logo.png）。"""
-    grid_dir.mkdir(parents=True, exist_ok=True)
-    written: List[Path] = []
-    for kind, template in GRID_FILES.items():
-        for ext in (".png", ".jpg", ".jpeg", ".webp"):
-            candidate = custom_dir / f"{kind}{ext}"
-            if candidate.is_file():
-                dst = grid_dir / template.format(appid=appid)
-                shutil.copy2(candidate, dst)
-                written.append(dst)
-                break
-    if not written:
+    result = _install(grid_dir, appid, custom_dir)
+    if not result.written_files:
         raise FileNotFoundError(f"未在 {custom_dir} 中找到 capsule/wide/hero/logo 图片文件")
-    return ArtworkResult(appid=appid, source="custom_dir", written_files=written)
+    return result
 
 
 def apply_shortcut_artwork(
@@ -198,24 +142,18 @@ def apply_shortcut_artwork(
     theme: str = "wow_forever",
     sgdb_api_key: Optional[str] = None,
     custom_dir: Optional[Path] = None,
+    only_missing: bool = False,
+    offline: bool = False,
 ) -> Optional[ArtworkResult]:
-    """按优先级配置 Steam 游戏库封面：本地自定义目录 > SteamGridDB API > 零依赖默认封面。"""
     if not paths.grid_dir:
         return None
-
-    if custom_dir and custom_dir.is_dir():
+    if custom_dir:
+        if only_missing:
+            return _install(paths.grid_dir, appid, custom_dir, only_missing=True)
         return install_custom_artwork_dir(paths.grid_dir, appid, custom_dir)
+    if theme not in SGDB_GAMES:
+        raise ValueError(f"未知游戏封面主题：{theme}")
 
-    key = (sgdb_api_key or os.environ.get("STEAMGRIDDB_API_KEY") or "").strip()
-    if key:
-        queries = (
-            ["World of Warcraft: Forever", "World of Warcraft Classic", "World of Warcraft"]
-            if theme == "wow_forever"
-            else ["Battle.net", "Blizzard Battle.net"]
-        )
-        try:
-            return fetch_steamgriddb_artwork(paths.grid_dir, appid, queries, key)
-        except Exception:
-            pass
-
-    return install_generated_artwork(paths.grid_dir, appid, theme=theme)
+    key = "" if offline else (sgdb_api_key or os.environ.get("STEAMGRIDDB_API_KEY") or "").strip()
+    directory = get_repo_root() / "assets" / "steam" / theme
+    return _install(paths.grid_dir, appid, directory, theme=theme, key=key, only_missing=only_missing)

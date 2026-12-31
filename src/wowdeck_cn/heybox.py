@@ -6,16 +6,10 @@ import shutil
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
-from wowdeck_cn.artwork import apply_shortcut_artwork
-from wowdeck_cn.env import DeckPaths, ToolState
-from wowdeck_cn.steam import build_proton_launch_options
-from wowdeck_cn.vdf import (
-    make_shortcut_entry,
-    read_shortcuts_vdf,
-    set_compat_tool_mapping,
-    upsert_shortcut,
-    write_shortcuts_vdf,
-)
+from wowdeck_cn.env import DeckPaths
+from wowdeck_cn.discovery import find_heybox_exe, for_exe
+from wowdeck_cn.steam import build_proton_launch_options, register_entry
+from wowdeck_cn.vdf import make_shortcut_entry
 
 
 SHORTCUT_HEYBOX_NAME = "黑盒工坊 (国服魔兽插件)"
@@ -87,41 +81,16 @@ def install_cjk_fonts_to_prefix(
     return copied
 
 
-def find_heybox_exe(paths: DeckPaths, state: Optional[ToolState] = None) -> Optional[Path]:
-    """自动探测固定 Proton 容器内已安装的黑盒工坊主程序。"""
-    candidates: List[Path] = []
-    if state and state.extra.get("heybox_exe"):
-        candidates.append(Path(str(state.extra["heybox_exe"])))
-
-    rel_candidates = [
-        Path("Program Files") / "heyboxwow" / "heyboxwow.exe",
-        Path("Program Files (x86)") / "heyboxwow" / "heyboxwow.exe",
-        Path("Program Files") / "HeyboxWorkshop" / "heyboxwow.exe",
-        Path("Program Files (x86)") / "HeyboxWorkshop" / "heyboxwow.exe",
-        Path("users") / "steamuser" / "AppData" / "Local" / "Programs" / "heyboxwow" / "heyboxwow.exe",
-        Path("users") / "steamuser" / "AppData" / "Local" / "heyboxwow" / "heyboxwow.exe",
-    ]
-    for drive_c in (paths.wine_drive_c, paths.prefix_dir / "drive_c"):
-        for rel in rel_candidates:
-            candidates.append(drive_c / rel)
-
-    for c in candidates:
-        if c.is_file():
-            return c
-    return None
-
-
 def register_heybox_shortcut(
     paths: DeckPaths,
     exe_path: Path,
     proton_name: str,
     *,
     font_search_dirs: Optional[Iterable[Path]] = None,
-    sgdb_api_key: Optional[str] = None,
 ) -> Tuple[int, List[Path]]:
     """
     将黑盒工坊（安装包或已安装主程序）写入 Steam 非 Steam 快捷方式，
-    强制复用与国服战网相同的 STEAM_COMPAT_DATA_PATH，并自动补齐容器内中文字体。
+    已安装程序沿用原容器，安装包使用调用方选定的战网容器。
     返回 (appid, installed_font_paths)。
     """
     if not paths.shortcuts_vdf:
@@ -129,10 +98,12 @@ def register_heybox_shortcut(
     if not exe_path.is_file():
         raise FileNotFoundError(f"未找到指定的黑盒工坊可执行文件: {exe_path}")
 
+    installer = exe_path.name.lower() != "heyboxwow.exe"
+    if not installer:
+        paths = for_exe(paths, exe_path)
     paths.prefix_dir.mkdir(parents=True, exist_ok=True)
     fonts = install_cjk_fonts_to_prefix(paths, search_dirs=font_search_dirs)
 
-    shortcuts = read_shortcuts_vdf(paths.shortcuts_vdf)
     entry = make_shortcut_entry(
         app_name=SHORTCUT_HEYBOX_NAME,
         exe=str(exe_path),
@@ -140,8 +111,5 @@ def register_heybox_shortcut(
         launch_options=build_proton_launch_options(paths),
         tags=["魔兽世界", "黑盒工坊"],
     )
-    updated, appid = upsert_shortcut(shortcuts, entry)
-    write_shortcuts_vdf(paths.shortcuts_vdf, updated)
-    set_compat_tool_mapping(paths.steam_config_vdf, appid, proton_name)
-    apply_shortcut_artwork(paths, appid, theme="battlenet", sgdb_api_key=sgdb_api_key)
+    appid = register_entry(paths, entry, proton_name, installer=installer)
     return appid, fonts

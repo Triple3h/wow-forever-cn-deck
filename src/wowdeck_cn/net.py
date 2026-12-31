@@ -12,8 +12,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from wowdeck_cn import __version__
 
-USER_AGENT = "wow-forever-cn-deck/0.1.0 (+https://github.com/wow-forever-cn-deck)"
+
+USER_AGENT = f"wow-forever-cn-deck/{__version__} (+https://github.com/Triple3h/wow-forever-cn-deck)"
 
 
 @dataclass(frozen=True)

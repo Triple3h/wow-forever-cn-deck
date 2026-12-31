@@ -152,10 +152,11 @@
 
   function renderProfileSpec() {
     const spec = PROFILE_SPECS[app.profile] || PROFILE_SPECS.deckui_lite;
-    $("profileDetailTitle").textContent = spec.title;
+    const addonsOnly = app.data?.environment.mode === "addons";
+    $("profileDetailTitle").textContent = "方案内容 · 默认保留已有插件和配置";
     const list = $("profileDetailList");
     list.innerHTML = "";
-    spec.items.forEach(([name, desc]) => {
+    spec.items.filter(([name]) => !addonsOnly || name !== "WoWDeck-Input").forEach(([name, desc]) => {
       const li = document.createElement("li");
       li.innerHTML = `<span class="pd-name">${escapeHtml(name)}</span><span class="pd-desc">${escapeHtml(desc)}</span>`;
       list.appendChild(li);
@@ -194,15 +195,110 @@
     }
   }
 
+  function showEnvironment() {
+    if (!app.data || app.jobRunning) return;
+    const { environment: env, detected, paths } = app.data;
+    const found = env.candidates;
+    const fields = [
+      ["wow", "魔兽世界 · 无限", detected.wow_forever_dir],
+      ["bnet", "战网", detected.battlenet_exe],
+      ["heybox", "黑盒工坊", detected.heybox_exe],
+    ];
+    const options = (items, current) => items.map(([id, label]) =>
+      `<option value="${escapeHtml(id)}" ${id === current ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+    const field = ([key, label, current]) => {
+      const items = found[key];
+      return `<div class="m-field" id="row-${key}">
+        <label for="env-${key}">${label} · ${items.length} 处</label>
+        <div class="m-row">
+          <select class="m-select" id="env-${key}">
+            <option value="">${items.length ? "请选择路径" : "未找到，可稍后安装"}</option>
+            ${options(items.map(p => [p, p]), current)}
+            <option value="manual">手动输入路径…</option>
+          </select>
+          <button class="ghost-btn" type="button" id="pick-${key}">浏览</button>
+        </div>
+        <div class="env-hint" id="hint-${key}"></div>
+        <input hidden id="path-${key}" class="m-input" aria-label="${label}路径" placeholder="${key === "wow" ? "_forever_ 或上级目录" : "已安装的主程序 .exe"}" />
+      </div>`;
+    };
+    openModal({
+      title: "已有环境",
+      html: `<div class="m-field">
+        <label for="envMode">配置方式</label>
+        <select class="m-select" id="envMode">${options(Object.entries(env.modes), env.mode)}</select>
+        <p id="envHint" class="env-hint"></p>
+      </div>
+      ${fields.map(field).join("")}
+      <div class="env-hint">兼容层 · ${escapeHtml(detected.proton_name || "未检测到 GE-Proton")}　当前插件 · ${env.addon_count} 个
+      <br>Steam 入口 · ${escapeHtml(found.shortcuts.join("、") || "未检测到")}
+      ${found.other.length ? "<br>其他版本（只读） · " + found.other.map(escapeHtml).join("、") : ""}</div>`,
+      buttons: [
+        { label: "取消", onClick: closeModal },
+        { label: app.dryRun ? "预演选择" : "保存选择", className: "btn-primary", onClick: () => {
+          const mode = $("envMode").value;
+          const params = { mode };
+          for (const [key, label] of fields) {
+            if ($("row-" + key).hidden) continue;
+            const value = $("env-" + key).value;
+            params[key] = value === "manual" ? $("path-" + key).value.trim() : value;
+            if (!params[key] && (found[key].length || value === "manual" || (key === "wow" && mode === "addons"))) {
+              return showToast("请指定" + label + "路径", "error");
+            }
+          }
+          closeModal();
+          runAction("environment", params, "验证已有环境");
+        }},
+      ],
+    });
+    function toggleMode() {
+      const mode = $("envMode").value;
+      $("envHint").textContent = {
+        reuse: "保留原容器和启动参数，自动补齐战网和《无限》的 Steam 库封面。",
+        addons: "保留原启动方式，仅给已有的《无限》入口补图，跳过战网和 Decky。",
+        isolated: "单独使用 " + paths.game_base_dir + "/isolated/pfx，忽略其他安装。",
+      }[mode];
+      for (const [key] of fields) $("row-" + key).hidden = mode === "isolated" || (mode === "addons" && key !== "wow");
+    }
+    $("envMode").onchange = toggleMode;
+    toggleMode();
+    for (const [key] of fields) {
+      const select = $("env-" + key);
+      const input = $("path-" + key);
+      select.onchange = () => {
+        input.hidden = select.value !== "manual";
+        select.title = select.value;
+        $("hint-" + key).textContent = input.hidden && select.value.length > 48 ? select.value : "";
+        if (!input.hidden) input.focus();
+      };
+      select.onchange();
+      $("pick-" + key).onclick = async () => {
+        const path = await pickHostPath(key === "wow" ? "directory" : "file", "*.exe");
+        if (path) {
+          select.value = "manual";
+          input.value = path;
+          select.onchange();
+        }
+      };
+    }
+  }
+
+  $("btnEnvironment").onclick = async () => { await refreshState(); showEnvironment(); };
+
   function renderState(data) {
     app.data = data;
     app.profile = data.state.profile_id || "deckui_lite";
     app.preset = data.state.graphics_preset || "balanced";
 
     $("headerMeta").textContent = `${data.platform.label} · v${data.version}`;
-    $("pane1Prefix").textContent = `${data.paths.game_base_dir}（固定目录，系统更新不丢数据）`;
+    $("pane1Prefix").textContent = data.paths.prefix_dir;
+    const mode = data.environment.mode;
+    $("btnEnvironment").textContent = mode === "reuse" ? "已有环境" : "已有环境 · " + (mode === "addons" ? "仅配置" : "独立");
+    $("btnRunStep1").textContent = data.detected.battlenet_exe ? "复用战网，补齐缺失入口" : "准备国服战网";
+    $("btnRunStep3").textContent = "配置手柄和插件";
+    $("pane2Detected").textContent = "安装完成后请重新检测。";
 
-    const hasStep1 = Boolean(data.detected.proton_name) && Boolean(data.detected.battlenet_exe || data.state.extra?.bnet_appid);
+    const hasStep1 = Boolean(data.state.extra?.bnet_appid);
     const hasWow = Boolean(data.detected.wow_forever_dir);
     const hasDirect = Boolean(data.state.extra?.wowf_appid);
 
@@ -247,7 +343,7 @@
       $("pane3State").className = "pane-state ok";
       $("heroContext").textContent = "全部配置已就绪";
       $("heroTitle").textContent = "切回游戏模式即可进入艾泽拉斯";
-      $("heroDesc").textContent = "在 Steam 游戏库直接启动“魔兽世界：无限 (国服直进)”，日常更新插件点下方按钮即可。";
+      $("heroDesc").textContent = "从 Steam 游戏库的原有入口或新建的直进快捷方式启动。";
       $("btnHeroPrimary").textContent = "一键更新插件";
       $("btnHeroPrimary").dataset.heroAction = "update";
       $("btnHeroSecondary").textContent = "调整手柄方案";
@@ -258,9 +354,9 @@
       $("pane3State").textContent = "当前步骤";
       $("pane3State").className = "pane-state current";
       $("heroContext").textContent = "已检测到游戏客户端";
-      $("heroTitle").textContent = "最后一步，配好手柄界面与中文语音";
-      $("heroDesc").textContent = "在下方选定手柄方案，点击一次即可完成插件、画质与开机直进封面。";
-      $("btnHeroPrimary").textContent = "一键配好并开玩";
+      $("heroTitle").textContent = "已找到《无限》，可直接配置手柄";
+      $("heroDesc").textContent = hasStep1 ? "若战网未识别游戏，请在战网中定位已有游戏目录。" : "如需战网，请先执行第一步，再在战网中定位已有游戏。";
+      $("btnHeroPrimary").textContent = "查看配置范围";
       $("btnHeroPrimary").dataset.heroAction = "step3";
       $("btnHeroSecondary").textContent = "对比三种手柄方案";
       $("btnHeroSecondary").dataset.heroAction = "goto3";
@@ -285,6 +381,25 @@
       $("btnHeroSecondary").dataset.heroAction = "goto3";
     }
 
+    if (data.detected.battlenet_exe && !hasStep1) {
+      $("chapStatus1").textContent = "已找到战网";
+      $("pane1State").textContent = "已找到战网";
+      if (!hasWow) {
+        $("heroTitle").textContent = "已找到战网，沿用现有容器";
+        $("heroDesc").textContent = "检查 Steam 入口和手柄模板，已有设置将保留。";
+        $("btnHeroPrimary").textContent = "复用战网";
+      }
+    }
+    if (hasWow && !hasDirect && data.detected.battlenet_exe) {
+      $("heroTitle").textContent = "已找到战网和《无限》";
+      $("heroDesc").textContent = "直接配置手柄和插件，保留已有快捷方式。";
+    }
+    if (mode === "addons") {
+      $("heroTitle").textContent = "保留原启动方式，配置手柄和插件";
+      $("heroDesc").textContent = "沿用现有游戏目录，不新建 Steam 入口，跳过战网和 Decky。";
+      $("btnHeroPrimary").textContent = "配置手柄和插件";
+      $("btnHeroPrimary").dataset.heroAction = "step3";
+    }
     if (!app.userPickedStep) {
       setActiveStep(recommendedStep);
     }
@@ -343,10 +458,10 @@
   // Hero 主次按钮
   $("btnHeroPrimary").addEventListener("click", () => {
     const act = $("btnHeroPrimary").dataset.heroAction || "step1";
-    if (act === "step1") runAction("phase1", {}, "第一步：安装国服战网");
+    if (act === "step1") $("btnRunStep1").click();
     else if (act === "step2") $("btnStep2Restart").click();
     else if (act === "step3") $("btnRunStep3").click();
-    else if (act === "update") runAction("update_addons", { profile: app.profile }, "更新插件");
+    else if (act === "update") $("btnQuickUpdateAddons").click();
   });
 
   $("btnHeroSecondary").addEventListener("click", () => {
@@ -380,7 +495,13 @@
   });
 
   // 三步按钮事件
-  $("btnRunStep1").addEventListener("click", () => runAction("phase1", {}, "第一步：安装国服战网"));
+  $("btnRunStep1").addEventListener("click", () => {
+    const env = app.data.environment;
+    if (env.mode === "addons" || (env.mode === "reuse" && env.candidates.bnet.length > 1 && !app.data.detected.battlenet_exe)) {
+      return showEnvironment();
+    }
+    runAction("phase1", {}, "第一步：准备战网");
+  });
   $("btnStep2Restart").addEventListener("click", () => {
     openModal({
       title: "重启 Steam 去下载游戏",
@@ -409,24 +530,40 @@
       showToast(`已指定目录：${p}`, "ok");
     }
   });
-  $("btnRunStep3").addEventListener("click", () =>
-    runAction(
-      "phase2",
-      {
-        wow_dir: app.wowDirOverride,
-        profile: app.profile,
-        preset: app.preset,
-        install_decky_input: true,
-        decky_manager: "skip",
-      },
-      "第三步：配置手柄与插件"
-    )
-  );
+  $("btnRunStep3").addEventListener("click", () => {
+    const path = app.wowDirOverride || app.data.detected.wow_forever_dir;
+    if (!path && !app.dryRun) return showEnvironment();
+    const addonsOnly = app.data.environment.mode === "addons";
+    openModal({
+      title: "确认配置范围",
+      html: `<div class="env-hint">${escapeHtml(path || "预演目录")}</div>
+        <p>先备份 AddOns 和 WTF，默认仅补齐缺失插件、手柄模板和缺失的 Config.wtf。</p>
+        <p>${addonsOnly ? "保留原启动方式，跳过 Decky。" : "补齐缺失的 Steam 入口、封面与中文输入插件。请先退出 Steam 和游戏。"}</p>
+        <label><input type="checkbox" id="overwriteExisting"> 替换同名插件，应用画质和账号预设</label>`,
+      buttons: [
+        { label: "取消", onClick: closeModal },
+        { label: app.dryRun ? "预演" : "开始配置", className: "btn-primary", onClick: () => {
+          const overwrite = $("overwriteExisting").checked;
+          closeModal();
+          runAction("phase2", { wow_dir: path, profile: app.profile, preset: app.preset, overwrite,
+            install_decky_input: !addonsOnly, decky_manager: "skip" }, "配置手柄与插件");
+        }},
+      ],
+    });
+  });
 
-  // 底部常用维护条
-  $("btnQuickUpdateAddons").addEventListener("click", () =>
-    runAction("update_addons", { profile: app.profile, wow_dir: app.wowDirOverride }, "更新插件")
-  );
+  $("btnQuickUpdateAddons").addEventListener("click", () => {
+    const path = app.wowDirOverride || app.data.detected.wow_forever_dir;
+    if (!path && !app.dryRun) return showEnvironment();
+    openModal({
+      title: "确认更新插件",
+      html: '<p class="env-hint">' + escapeHtml(path) + '</p>将先备份，再替换套餐中的同名插件。',
+      buttons: [{label: "取消", onClick: closeModal}, {label: "备份并更新", className: "btn-primary", onClick: () => {
+        closeModal();
+        runAction("update_addons", { profile: app.profile, wow_dir: path }, "更新插件");
+      }}],
+    });
+  });
   $("btnQuickRepair").addEventListener("click", () => runAction("repair", {}, "系统更新修复"));
   $("btnQuickSupport").addEventListener("click", () => runAction("export_support", {}, "导出脱敏排障包"));
   $("btnQuickSelfUpdate").addEventListener("click", () => {
@@ -513,6 +650,7 @@
         },
       ],
     });
+    $("mHeyboxPath").value = app.data.detected.heybox_exe;
     $("mPickHeybox").addEventListener("click", async () => {
       const p = await pickHostPath("file", "*.exe");
       if (p) $("mHeyboxPath").value = p;
@@ -631,9 +769,9 @@
       title: "自定义游戏库封面",
       html: `
         <div class="m-field">
-          <label>可选：本地封面文件夹</label>
+          <label>可选：魔兽世界本地封面文件夹</label>
           <div class="m-row">
-            <input class="m-input" id="mArtDir" placeholder="留空则使用默认封面" />
+            <input class="m-input" id="mArtDir" placeholder="留空则使用内置社区原图" />
             <button class="ghost-btn" id="mPickArt" type="button">选目录</button>
           </div>
         </div>
@@ -645,7 +783,7 @@
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "写入封面",
+          label: "替换封面",
           className: "btn-primary",
           onClick: () => {
             const artwork_dir = $("mArtDir").value.trim();
@@ -809,6 +947,10 @@
       try {
         const msg = JSON.parse(ev.data);
         setJobState(false);
+        if (msg.action === "environment" && !app.dryRun) {
+          app.wowDirOverride = "";
+          app.userPickedStep = false;
+        }
         appendLog(`完成：${msg.title || msg.action}`, "ok");
         showToast(msg.summary || "已完成", "ok");
         if (msg.modal_message) {
@@ -850,5 +992,7 @@
       syncDryRunUI();
       appendLog("国服掌机助手已就绪。", "ok");
     }
+    const env = app.data?.environment;
+    if (env && !env.configured && Object.values(env.candidates).some(items => items.length)) showEnvironment();
   })();
 })();

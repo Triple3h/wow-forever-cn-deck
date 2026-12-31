@@ -96,9 +96,11 @@ def apply_account_cvars(wow_forever_dir: Path) -> List[Path]:
 
     modified: List[Path] = []
     for entry in sorted(account_root.iterdir()):
-        if not entry.is_dir() or entry.name.lower() == "savedvariables":
+        if entry.is_symlink() or not entry.is_dir() or entry.name.lower() == "savedvariables":
             continue
         cache_wtf = entry / "config-cache.wtf"
+        if cache_wtf.is_symlink():
+            continue
         existing = cache_wtf.read_text(encoding="utf-8", errors="replace") if cache_wtf.is_file() else ""
         _backup_file(cache_wtf)
         cache_wtf.write_text(merge_wtf_content(existing, default_cvars), encoding="utf-8")

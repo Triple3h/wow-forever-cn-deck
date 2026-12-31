@@ -12,8 +12,8 @@ from wowdeck_cn.addons import install_addon_zip, install_profile_addons, load_ad
 from wowdeck_cn.artwork import apply_shortcut_artwork
 from wowdeck_cn.curseforge import install_curseforge_linux
 from wowdeck_cn.decky import install_decky_plugin
-from wowdeck_cn.env import build_deck_paths, find_wow_forever_dir, has_desktop_session, load_state, save_state
-from wowdeck_cn.heybox import find_heybox_exe, register_heybox_shortcut
+from wowdeck_cn.env import build_deck_paths, has_desktop_session, load_state, save_state
+from wowdeck_cn.discovery import MODES, choose_environment, mode_paths, scan, target_game
 from wowdeck_cn.mirrors import remove_custom_mirror, save_custom_mirror
 from wowdeck_cn.remote_assist import (
     RemoteAssistConfig,
@@ -21,19 +21,22 @@ from wowdeck_cn.remote_assist import (
     start_remote_assist,
     stop_remote_assist,
 )
-from wowdeck_cn.steam import list_installed_ge_protons
 from wowdeck_cn.support import append_log, export_support_bundle
 from wowdeck_cn.updater import check_remote_version, ensure_desktop_shortcuts, is_newer_version, perform_self_update
 from wowdeck_cn.maintenance import backup_wow_data, restore_wow_backup, uninstall_toolbox
 from wowdeck_cn.ui import create_ui
 from wowdeck_cn.webui import run_web_ui
 from wowdeck_cn.workflows import (
+    artwork_ids,
     load_effective_manifest,
+    mount_heybox,
     resolve_ordered_mirrors,
     run_diagnostics_view,
     run_interactive_main,
     run_phase1_prepare_battlenet,
     run_phase2_setup_forever,
+    save_environment,
+    sync_steam_artwork,
 )
 
 
@@ -60,12 +63,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command")
 
+    env = sub.add_parser("environment", help="只读检测，指定 --mode 时保存选择并补齐已有入口封面")
+    env.add_argument("--mode", choices=tuple(MODES))
+    env.add_argument("--bnet", type=Path)
+    env.add_argument("--wow-dir", type=Path)
+    env.add_argument("--heybox", type=Path)
     sub.add_parser("diagnose", help="运行环境健康诊断")
     sub.add_parser("versions", help="查看所有内置固化组件与外部插件的锁定版本")
     p1 = sub.add_parser("phase1", help="阶段一：安装 GE-Proton、下载国服战网并写入 Steam 快捷方式")
     p1.add_argument("--sgdb-key", default=None, help="可选：SteamGridDB API Key（用于拉取官方社区封面）")
 
     p2 = sub.add_parser("phase2", help="阶段二：安装插件、写入画质/手柄布局、生成直进快捷方式")
+    p2.add_argument("--overwrite", action="store_true", help="备份后替换已有同名插件并应用画质、账号配置")
     p2.add_argument("--profile", choices=("deckui_lite", "consoleport_pro", "native_clean"), default=None)
     p2.add_argument("--preset", choices=("balanced", "battery", "performance"), default=None)
     p2.add_argument("--wow-dir", type=Path, default=None, help="显式指定 _forever_ 目录")
@@ -112,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     art = sub.add_parser("apply-artwork", help="为 Steam 库快捷方式写入封面/横幅（SteamGridDB / 本地目录 / 默认）")
     art.add_argument("--appid", type=int, default=None, help="指定快捷方式 AppID（默认读取已记录的无限直进 AppID）")
-    art.add_argument("--theme", choices=("wow_forever", "battlenet"), default="wow_forever")
+    art.add_argument("--theme", choices=("wow_forever", "battlenet"))
     art.add_argument("--sgdb-key", default=None, help="SteamGridDB API Key")
     art.add_argument("--artwork-dir", type=Path, default=None, help="本地自定义封面目录")
 
@@ -152,8 +161,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     state = load_state(paths)
     if args.mirror:
         state.mirror_id = args.mirror
-        if not args.dry_run:
+        if not args.dry_run and args.command != "environment":
             save_state(paths, state)
+
+    if args.command is None and not args.dry_run and sys.platform != "darwin":
+        sync_steam_artwork(paths, state, print)
 
     # 图形桌面交互启动默认走魔兽世界风独立 Web 桌面启动器（SSH/终端自动回退 TUI）
     if args.command is None and (args.ui == "web" or (args.ui == "auto" and has_desktop_session())):
@@ -169,8 +181,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     ui = create_ui(effective_ui_mode)
 
     try:
+        if args.dry_run and args.command in ("update-addons", "import-zip", "backup", "restore", "uninstall"):
+            target = mode_paths(paths, state).prefix_dir if args.command == "uninstall" else target_game(paths, state, args.wow_dir)
+            ui.info("预演", f"{args.command} · {target}，未执行写入。")
+            return 0
         if args.command is None:
             run_interactive_main(paths, state, ui)
+        elif args.command == "environment":
+            if args.mode:
+                state = choose_environment(paths, state, args.mode, bnet=args.bnet, wow=args.wow_dir, heybox=args.heybox)
+                if not args.dry_run:
+                    save_environment(paths, state, ui)
+            elif args.bnet or args.wow_dir or args.heybox:
+                raise ValueError("指定路径时请同时指定 --mode reuse 或 addons")
+            inventory = scan(paths, state)
+            lines = [f"{label}：{'、'.join(map(str, items)) or '未发现'}" for label, items in
+                     (("战网", inventory.bnet), ("无限", inventory.wow), ("黑盒工坊", inventory.heybox),
+                      ("其他版本（只读）", inventory.other), ("Steam 入口", inventory.shortcuts))]
+            ui.info(MODES[state.extra.get("environment_mode", "reuse")], "\n".join(lines))
         elif args.command == "diagnose":
             run_diagnostics_view(paths, state, ui)
         elif args.command == "versions":
@@ -203,6 +231,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 profile_id=args.profile or state.profile_id,
                 graphics_preset=args.preset or state.graphics_preset,
                 wow_dir_override=args.wow_dir,
+                overwrite=args.overwrite,
                 install_decky_input=not args.skip_decky_input,
                 decky_manager_id=args.decky_manager,
                 sgdb_api_key=args.sgdb_key,
@@ -224,17 +253,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             appimage, desktop_file = install_curseforge_linux(paths)
             ui.info("CurseForge 安装完成", f"AppImage: {appimage}\n桌面图标: {desktop_file or '未创建'}")
         elif args.command == "mount-heybox":
-            exe_path = args.exe or find_heybox_exe(paths, state)
-            if not exe_path:
-                ui.error("未找到黑盒工坊", "请传入 --exe <黑盒工坊安装包.exe>。")
-                return 1
-            protons = list_installed_ge_protons(paths)
-            proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
-            hb_appid, fonts = register_heybox_shortcut(paths, exe_path, proton_name)
-            state.extra["heybox_exe"] = str(exe_path)
-            state.extra["heybox_appid"] = hb_appid
-            save_state(paths, state)
-            ui.info("黑盒工坊挂载完成", f"AppID: {hb_appid}，已补齐容器内中文字体 {len(fonts)} 个")
+            mount_heybox(paths, state, ui, args.exe, dry_run=args.dry_run)
         elif args.command == "export-support":
             bundle = export_support_bundle(paths, state, output_dir=args.out_dir)
             ui.info("远程排障日志包已导出", str(bundle))
@@ -304,25 +323,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                 append_log(paths, f"关闭远程协助隧道: stopped={res['stopped']}")
                 ui.info("远程协助已停止", res["message"])
         elif args.command == "apply-artwork":
-            target_id = args.appid or state.extra.get("wowf_appid") or state.extra.get("bnet_appid")
+            bnet_id, wowf_id = artwork_ids(paths, state) if not args.appid else (None, None)
+            theme = args.theme or ("wow_forever" if args.appid or wowf_id else "battlenet")
+            target_id = args.appid or (wowf_id if theme == "wow_forever" else bnet_id)
+            if args.dry_run:
+                ui.info("封面预演", f"目标 AppID：{target_id or '未找到'}，未执行写入。")
+                return 0
             if not target_id:
                 ui.error("缺少 AppID", "请传入 --appid 或先执行阶段一/阶段二生成快捷方式。")
                 return 1
             res = apply_shortcut_artwork(
                 paths,
                 int(target_id),
-                theme=args.theme,
+                theme=theme,
                 sgdb_api_key=args.sgdb_key or state.extra.get("sgdb_api_key"),
                 custom_dir=args.artwork_dir,
             )
             ui.info("封面已写入", f"来源: {res.source if res else '无'}，文件数: {len(res.written_files) if res else 0}")
         elif args.command == "update-addons":
-            wow_dir = args.wow_dir or find_wow_forever_dir(paths, state)
-            if not wow_dir:
-                ui.error("未找到游戏目录", "请使用 --wow-dir 指定 _forever_ 路径。")
-                return 1
+            wow_dir = target_game(paths, state, args.wow_dir)
             mirrors = resolve_ordered_mirrors(paths, state, ui)
             manifest = load_effective_manifest(paths, mirrors)
+            backup_wow_data(paths, wow_dir)
             report = install_profile_addons(
                 wow_dir,
                 args.profile or state.profile_id,
@@ -334,28 +356,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
             ui.info("更新完成", f"已安装: {', '.join(report.installed_folders)}")
         elif args.command == "import-zip":
-            wow_dir = args.wow_dir or find_wow_forever_dir(paths, state)
-            if not wow_dir:
-                ui.error("未找到游戏目录", "请使用 --wow-dir 指定 _forever_ 路径。")
-                return 1
+            wow_dir = target_game(paths, state, args.wow_dir)
+            backup_wow_data(paths, wow_dir)
             folders = install_addon_zip(args.zip_path, wow_dir)
             ui.info("导入完成", f"已安装: {', '.join(folders)}")
         elif args.command == "backup":
-            wow_dir = args.wow_dir or find_wow_forever_dir(paths, state)
-            if not wow_dir:
-                ui.error("未找到游戏目录", "请使用 --wow-dir 指定 _forever_ 路径。")
-                return 1
+            wow_dir = target_game(paths, state, args.wow_dir)
             arc = backup_wow_data(paths, wow_dir)
             ui.info("备份完成", str(arc))
         elif args.command == "restore":
-            wow_dir = args.wow_dir or find_wow_forever_dir(paths, state)
-            if not wow_dir:
-                ui.error("未找到游戏目录", "请使用 --wow-dir 指定 _forever_ 路径。")
-                return 1
+            wow_dir = target_game(paths, state, args.wow_dir)
             restored = restore_wow_backup(args.archive, wow_dir)
             ui.info("还原完成", f"共恢复 {len(restored)} 项")
         elif args.command == "uninstall":
-            removed = uninstall_toolbox(paths, remove_prefix_and_game=args.remove_prefix)
+            removed = uninstall_toolbox(mode_paths(paths, state), remove_prefix_and_game=args.remove_prefix)
             ui.info("卸载完成", "\n".join(removed) if removed else "无需清理")
         elif args.command == "self-update":
             if args.refresh_desktop:
@@ -379,7 +393,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ui.info("工具箱更新", res["message"])
         return 0
     except Exception as exc:
-        append_log(paths, f"CLI 命令 [{args.command}] 失败: {exc}", level="ERROR")
+        if not args.dry_run and args.command != "environment":
+            append_log(paths, f"CLI 命令 [{args.command}] 失败: {exc}", level="ERROR")
         ui.error("执行失败", str(exc))
         return 1
 

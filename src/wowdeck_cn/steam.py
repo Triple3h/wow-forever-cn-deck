@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 import tarfile
@@ -9,6 +11,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from wowdeck_cn import get_repo_root
+from wowdeck_cn.discovery import BNET_NAMES, WOW_NAMES, for_exe, same_executable, shortcut_exe, shortcut_prefix
 from wowdeck_cn.env import DeckPaths, linux_to_wine_path
 from wowdeck_cn.net import (
     MirrorConfig,
@@ -19,7 +22,8 @@ from wowdeck_cn.vdf import (
     make_shortcut_entry,
     read_shortcuts_vdf,
     set_compat_tool_mapping,
-    upsert_shortcut,
+    compute_shortcut_appid,
+    parse_text_vdf,
     write_shortcuts_vdf,
 )
 
@@ -128,7 +132,7 @@ def ensure_ge_proton(
     if not force_update:
         if pinned_tag and not use_latest and (paths.compat_tools_dir / pinned_tag).is_dir():
             return pinned_tag, False
-        if installed and (not pinned_tag or use_latest):
+        if installed:
             return installed[0], False
 
     resolved = resolve_ge_proton_download(proton_cfg, repo=repo, use_latest=use_latest)
@@ -186,12 +190,129 @@ def download_battlenet_cn_installer(
     raise RuntimeError(f"国服战网安装器下载失败，请检查网络或手动放入 {dest}: {last_err}")
 
 
+def managed_files(paths: DeckPaths) -> dict:
+    try:
+        return json.loads((paths.config_dir / "managed.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_managed(paths: DeckPaths, records: dict) -> None:
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    tmp = paths.config_dir / "managed.json.tmp"
+    tmp.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(paths.config_dir / "managed.json")
+
+
+def entry_key(paths, entry):
+    return f"{paths.shortcuts_vdf}:{entry.get('appid')}"
+
+
+def entry_identity(entry):
+    return [entry.get("AppName") or entry.get("appname"), str(shortcut_exe(entry)), entry.get("LaunchOptions")]
+
+
+def original_proton(paths, exe, fallback):
+    if not paths.shortcuts_vdf or not paths.steam_config_vdf.is_file():
+        return fallback
+    config = parse_text_vdf(paths.steam_config_vdf.read_text(encoding="utf-8", errors="replace"))
+    for key in ("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping"):
+        config = next((v for k, v in config.items() if k.lower() == key.lower() and isinstance(v, dict)), {})
+    for entry in read_shortcuts_vdf(paths.shortcuts_vdf):
+        if same_executable(shortcut_exe(entry), exe):
+            return config.get(str(entry.get("appid")), {}).get("name") or fallback
+    return fallback
+
+
+def _wow_shortcut(entry, game, prefix):
+    exe = shortcut_exe(entry)
+    if not exe.is_absolute() or not exe.is_file():
+        return False
+    if exe.name in WOW_NAMES and game and exe.parent.resolve() == game.resolve():
+        return True
+    if exe.name == "launch-wowf.bat" and prefix:
+        return shortcut_prefix(entry) == prefix
+    return False
+
+
+def _launches_wow(entry):
+    return bool(re.search(r"\blaunch\s+wowf\b", entry.get("LaunchOptions", ""), re.IGNORECASE))
+
+
+def artwork_targets(paths: DeckPaths, bnet: Optional[Path], game: Optional[Path]) -> dict:
+    """只按选定程序、游戏目录或直进脚本的容器匹配，不依赖玩家填写的名称。"""
+    targets = {}
+    if not paths.shortcuts_vdf:
+        return targets
+    prefix = for_exe(paths, bnet).prefix_dir if bnet else None
+    for entry in read_shortcuts_vdf(paths.shortcuts_vdf):
+        appid = entry.get("appid")
+        if not isinstance(appid, int) or not appid:
+            continue
+        exe = shortcut_exe(entry)
+        if bnet and same_executable(exe, bnet) and exe.is_file():
+            if _launches_wow(entry):
+                targets[appid] = "wow_forever"
+            elif "--exec" not in entry.get("LaunchOptions", "").lower():
+                targets[appid] = "battlenet"
+        elif _wow_shortcut(entry, game, prefix):
+            targets[appid] = "wow_forever"
+    return targets
+
+
+def register_entry(paths, entry, proton_name, *, installer=False, game=None):
+    """匹配已有目标时保留 VDF 和兼容层映射。仅替换自己创建的安装器。"""
+    entries = read_shortcuts_vdf(paths.shortcuts_vdf)
+    records = managed_files(paths)
+    target = shortcut_exe(entry)
+    old_setup = None
+    for old in entries:
+        exe = shortcut_exe(old)
+        if not old.get("appid"):
+            continue
+        same = same_executable(exe, target)
+        options = old.get("LaunchOptions", "")
+        if entry["AppName"] == SHORTCUT_WOWF_NAME:
+            if _wow_shortcut(old, game, paths.prefix_dir):
+                return int(old["appid"])
+            if (exe.name.lower() in BNET_NAMES and exe.is_file() and _launches_wow(old)
+                    and for_exe(paths, exe).prefix_dir == paths.prefix_dir):
+                return int(old["appid"])
+        if same and not installer and "--exec" not in options.lower() and not _launches_wow(old):
+            return int(old["appid"])
+        if same and installer and shortcut_prefix(old) == paths.prefix_dir:
+            return int(old["appid"])
+        record = records.get(entry_key(paths, old), {})
+        if (not installer and record.get("installer") == entry["AppName"]
+                and record.get("identity") == entry_identity(old) and shortcut_prefix(old) == paths.prefix_dir):
+            old_setup = old
+    if old_setup:
+        entries.remove(old_setup)
+        records.pop(entry_key(paths, old_setup))
+    names = {s.get("AppName") or s.get("appname") for s in entries}
+    ids = {s.get("appid") for s in entries}
+    name = entry["AppName"]
+    index = 2
+    while entry["AppName"] in names or entry["appid"] in ids:
+        entry["AppName"] = f"{name} ({index})"
+        entry["appid"] = compute_shortcut_appid(entry["Exe"], entry["AppName"])
+        index += 1
+    appid = entry["appid"]
+    records[entry_key(paths, entry)] = {"identity": entry_identity(entry), "installer": name if installer else ""}
+    write_shortcuts_vdf(paths.shortcuts_vdf, entries + [entry])
+    set_compat_tool_mapping(paths.steam_config_vdf, appid, proton_name)
+    save_managed(paths, records)
+    return appid
+
+
 def build_proton_launch_options(
     paths: DeckPaths,
     extra_args: str = "",
 ) -> str:
     """构造固定 Proton Prefix 的 Steam 启动参数，避免随机 compatdata 难找目录。"""
     prefix = str(paths.prefix_dir)
+    if any(c in prefix + str(paths.steam_root) for c in ('"', '$', '`', '\\', '\n', '\r')):
+        raise ValueError("容器路径含不支持的启动参数字符。")
     steam_client = str(paths.steam_root)
     base = (
         f'STEAM_COMPAT_DATA_PATH="{prefix}" '
@@ -211,8 +332,16 @@ def register_battlenet_shortcut(
     if not paths.shortcuts_vdf:
         raise RuntimeError("未检测到 Steam userdata 目录，请先至少登录一次 Steam 客户端。")
 
-    paths.prefix_dir.mkdir(parents=True, exist_ok=True)
-    shortcuts = read_shortcuts_vdf(paths.shortcuts_vdf)
+    installer = exe_path.name.lower() not in BNET_NAMES
+    if not installer:
+        paths = for_exe(paths, exe_path)
+    if installer and not paths.prefix_dir.exists():
+        paths.prefix_dir.mkdir(parents=True)
+        records = managed_files(paths)
+        records[str(paths.prefix_dir)] = "prefix"
+        save_managed(paths, records)
+    else:
+        paths.prefix_dir.mkdir(parents=True, exist_ok=True)
     entry = make_shortcut_entry(
         app_name=SHORTCUT_BNET_NAME,
         exe=str(exe_path),
@@ -220,10 +349,7 @@ def register_battlenet_shortcut(
         launch_options=build_proton_launch_options(paths, region_flag),
         tags=["魔兽世界", "Battle.net CN"],
     )
-    updated, appid = upsert_shortcut(shortcuts, entry)
-    write_shortcuts_vdf(paths.shortcuts_vdf, updated)
-    set_compat_tool_mapping(paths.steam_config_vdf, appid, proton_name)
-    return appid
+    return register_entry(paths, entry, proton_name, installer=installer)
 
 
 def generate_direct_launch_scripts(
@@ -233,8 +359,10 @@ def generate_direct_launch_scripts(
     product_code: str = "WoWF",
     launch_delay_sec: int = 8,
 ) -> Tuple[Path, Path]:
-    """在固定 Proton Prefix 内生成冷启动延迟拉起 WoWF 的批处理包装脚本。"""
-    launcher_dir = paths.wine_drive_c / "wowdeck_cn"
+    """在工具箱目录生成冷启动延迟拉起 WoWF 的批处理脚本。"""
+    paths = for_exe(paths, battlenet_exe)
+    # 脚本留在工具箱目录，经 Wine Z: 访问，避免在玩家的虚拟 C 盘写入文件。
+    launcher_dir = paths.config_dir / "launchers" / str(compute_shortcut_appid(str(battlenet_exe.resolve()), str(paths.prefix_dir.resolve())))
     launcher_dir.mkdir(parents=True, exist_ok=True)
 
     repo_root = get_repo_root()
@@ -265,18 +393,20 @@ def register_direct_launch_shortcut(
     *,
     product_code: str = "WoWF",
     launch_delay_sec: int = 8,
+    game: Optional[Path] = None,
 ) -> Tuple[int, Path]:
     """生成直进脚本并写入“魔兽世界：无限 (国服直进)”Steam 快捷方式。"""
     if not paths.shortcuts_vdf:
         raise RuntimeError("未检测到 Steam userdata 目录。")
 
+    paths = for_exe(paths, battlenet_exe)
+    proton_name = original_proton(paths, battlenet_exe, proton_name)
     launch_bat, _ = generate_direct_launch_scripts(
         paths,
         battlenet_exe,
         product_code=product_code,
         launch_delay_sec=launch_delay_sec,
     )
-    shortcuts = read_shortcuts_vdf(paths.shortcuts_vdf)
     entry = make_shortcut_entry(
         app_name=SHORTCUT_WOWF_NAME,
         exe=str(launch_bat),
@@ -284,10 +414,7 @@ def register_direct_launch_shortcut(
         launch_options=build_proton_launch_options(paths),
         tags=["魔兽世界", "WoW Forever CN"],
     )
-    updated, appid = upsert_shortcut(shortcuts, entry)
-    write_shortcuts_vdf(paths.shortcuts_vdf, updated)
-    set_compat_tool_mapping(paths.steam_config_vdf, appid, proton_name)
-    return appid, launch_bat
+    return register_entry(paths, entry, proton_name, game=game), launch_bat
 
 
 def install_controller_template(paths: DeckPaths) -> List[Path]:
@@ -299,10 +426,16 @@ def install_controller_template(paths: DeckPaths) -> List[Path]:
         targets.append(
             paths.userdata_dir / "config" / "controller_configs" / "templates" / src.name
         )
+    records = managed_files(paths)
     for dst in targets:
+        if dst.exists() or dst.is_symlink():
+            continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         installed.append(dst)
+        records[str(dst)] = "template"
+    if installed:
+        save_managed(paths, records)
     return installed
 
 

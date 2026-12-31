@@ -1129,3 +1129,20 @@ select:focus-visible {
   .selector-row { flex-direction: column; align-items: flex-start; }
   .utility-strip { flex-wrap: wrap; }
 }
+
+.env-hint {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.m-row .m-select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+
+.m-field .m-input:not([hidden]) {
+  margin-top: 5px;
+}

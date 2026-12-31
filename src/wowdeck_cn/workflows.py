@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -13,7 +14,8 @@ from wowdeck_cn.addons import (
 )
 from wowdeck_cn.artwork import apply_shortcut_artwork
 from wowdeck_cn.curseforge import install_curseforge_linux
-from wowdeck_cn.decky import DECKY_INSTALL_CMD, install_decky_plugin, install_wowdeck_input
+from wowdeck_cn.discovery import MODES, choose_environment, for_exe, mode_paths, scan, target_game
+from wowdeck_cn.decky import check_decky_status, DECKY_INSTALL_CMD, install_decky_plugin, install_wowdeck_input
 from wowdeck_cn.heybox import (
     HEYBOX_DOWNLOAD_PAGE,
     find_heybox_exe,
@@ -61,10 +63,12 @@ from wowdeck_cn.presets import (
     get_first_launch_tips,
 )
 from wowdeck_cn.steam import (
+    artwork_targets,
     download_battlenet_cn_installer,
     ensure_ge_proton,
     install_controller_template,
     list_installed_ge_protons,
+    original_proton,
     register_battlenet_shortcut,
     register_direct_launch_shortcut,
     restart_steam_safely,
@@ -97,6 +101,57 @@ def load_effective_manifest(paths: DeckPaths, mirrors: Optional[List[MirrorConfi
     return load_addons_manifest(remote_override=remote)
 
 
+def existing_artwork_targets(paths: DeckPaths, state: ToolState) -> dict:
+    """按当前 Steam 账号和所选环境查找入口。识别到封面目标不表示已完成插件安装。"""
+    if not paths.shortcuts_vdf or not paths.shortcuts_vdf.is_file():
+        return {}
+    paths = mode_paths(paths, state)
+    inventory = scan(paths, state)
+    game = find_wow_forever_dir(paths, state, inventory=inventory)
+    bnet = None
+    if state.extra.get("environment_mode") != "addons":
+        bnet = find_battlenet_exe(paths, state, inventory=inventory)
+    return artwork_targets(paths, bnet, game)
+
+
+def artwork_ids(paths, state):
+    """手动换图也可以使用已识别、尚未执行安装流程的入口。"""
+    ids = {theme: appid for appid, theme in existing_artwork_targets(paths, state).items()}
+    return (ids.get("battlenet") or state.extra.get("bnet_appid"),
+            ids.get("wow_forever") or state.extra.get("wowf_appid"))
+
+
+def sync_steam_artwork(paths, state, log, *, bnet=None, game=None, registered=None,
+                       sgdb_api_key=None):
+    """启动和选择环境时离线补图，安装与修复时同时处理刚注册的入口。"""
+    try:
+        if registered is None:
+            targets = existing_artwork_targets(paths, state)
+        else:
+            targets = artwork_targets(paths, bnet, game)
+    except (OSError, ValueError, RuntimeError, struct.error) as exc:
+        log(f"读取 Steam 快捷方式失败，跳过已有入口封面：{exc}")
+        targets = {}
+    targets.update(registered or {})
+    for appid, theme in targets.items():
+        label = "战网" if theme == "battlenet" else "魔兽世界"
+        try:
+            art = apply_shortcut_artwork(
+                paths, appid, theme=theme, only_missing=True, offline=registered is None,
+                sgdb_api_key=sgdb_api_key or state.extra.get("sgdb_api_key"),
+            )
+        except OSError as exc:
+            log(f"{label}（{appid}）封面写入失败：{exc}")
+            continue
+        if art and art.written_files:
+            log(f"已为{label}（{appid}）补齐 {len(art.written_files)} 张 Steam 游戏库图片。")
+
+
+def save_environment(paths, state, ui):
+    sync_steam_artwork(paths, state, ui.log)
+    save_state(paths, state)
+
+
 def run_phase1_prepare_battlenet(
     paths: DeckPaths,
     state: ToolState,
@@ -106,44 +161,35 @@ def run_phase1_prepare_battlenet(
     use_latest: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """阶段一：准备 GE-Proton、下载国服战网、写入固定前缀快捷方式与手柄模板。"""
-    ui.log("正在检测最佳 GitHub 镜像源...")
-    mirrors = resolve_ordered_mirrors(paths, state, ui) if not dry_run else load_effective_mirrors(paths)[0]
-    manifest = load_effective_manifest(paths, mirrors if not dry_run else None)
-    bnet_cfg = manifest["battlenet_cn"]
-    proton_cfg = manifest["proton_ge"]
-
-    installed_protons = list_installed_ge_protons(paths)
-    if dry_run:
-        proton_name = installed_protons[0] if installed_protons else "GE-Proton (dry-run)"
-        ui.info(
-            "阶段一预演（Dry-Run）",
-            f"将安装/使用兼容层: {proton_name}\n"
-            f"固定容器路径: {paths.prefix_dir}\n"
-            f"将写入国服战网快捷方式（含 {bnet_cfg['region_flag']}）并安装 Steam Deck 手柄模板。",
-        )
-        return {"dry_run": True, "proton_name": proton_name}
-
-    ui.log("正在检测/安装 GE-Proton 兼容层...")
-    proton_name, newly_installed = ensure_ge_proton(
-        paths,
-        mirrors,
-        repo=proton_cfg["repo"],
-        proton_cfg=proton_cfg,
-        use_latest=use_latest,
-    )
-    ui.log(f"GE-Proton 就绪: {proton_name}" + ("（新安装）" if newly_installed else "（已存在）"))
-
-    existing_bnet = find_battlenet_exe(paths, state)
+    if state.extra.get("environment_mode") == "addons":
+        raise ValueError("仅配置模式会保留原启动方式，请直接执行手柄和插件配置。")
+    paths = mode_paths(paths, state)
+    inventory = scan(paths, state)
+    existing_bnet = find_battlenet_exe(paths, state, strict=True, inventory=inventory)
+    game = find_wow_forever_dir(paths, state, inventory=inventory)
+    installed = list_installed_ge_protons(paths)
+    proton_name = installed[0] if installed else "proton_experimental"
     if existing_bnet:
-        ui.log(f"检测到已安装国服战网: {existing_bnet}")
+        paths = for_exe(paths, existing_bnet)
+        proton_name = original_proton(paths, existing_bnet, proton_name)
+    if dry_run:
+        ui.info("阶段一预演", f"兼容层：{proton_name if existing_bnet or installed else '安装 GE-Proton'}\n"
+                f"容器：{paths.prefix_dir}\n战网：{existing_bnet or '准备安装器'}\n游戏：{game or '待定位'}")
+        return {"dry_run": True, "proton_name": proton_name, "prefix": str(paths.prefix_dir)}
+    manifest = load_addons_manifest()
+    if existing_bnet:
+        ui.log(f"复用战网：{existing_bnet}，保留原有快捷方式和兼容层。")
         target_exe = existing_bnet
     else:
-        ui.log("正在下载国服战网安装器 (Battle.net-Setup-CN.exe)...")
-        target_exe = download_battlenet_cn_installer(paths, bnet_cfg["installer_urls"])
-        ui.log(f"国服战网安装器已就绪: {target_exe}")
-
-    ui.log("正在写入 Steam 非 Steam 快捷方式并绑定国服启动参数...")
+        if not installed:
+            mirrors = resolve_ordered_mirrors(paths, state, ui)
+            manifest = load_effective_manifest(paths, mirrors)
+            proton_cfg = manifest["proton_ge"]
+            proton_name, _ = ensure_ge_proton(paths, mirrors, repo=proton_cfg["repo"],
+                                              proton_cfg=proton_cfg, use_latest=use_latest)
+        target_exe = download_battlenet_cn_installer(paths, manifest["battlenet_cn"]["installer_urls"])
+    bnet_cfg = manifest["battlenet_cn"]
+    ui.log("检查 Steam 快捷方式，仅补齐缺失入口...")
     appid = register_battlenet_shortcut(
         paths,
         target_exe,
@@ -154,34 +200,29 @@ def run_phase1_prepare_battlenet(
     templates = install_controller_template(paths)
     ui.log(f"已安装 Steam Input 手柄模板（{len(templates)} 处）")
 
-    art = apply_shortcut_artwork(
-        paths,
-        appid,
-        theme="battlenet",
-        sgdb_api_key=sgdb_api_key or state.extra.get("sgdb_api_key"),
-    )
-    if art:
-        ui.log(f"已写入国服战网封面（来源: {art.source}，共 {len(art.written_files)} 张）")
+    sync_steam_artwork(paths, state, ui.log, bnet=existing_bnet, game=game,
+                       registered={appid: "battlenet"}, sgdb_api_key=sgdb_api_key)
 
+    state.extra["bnet_appid"] = appid
     state.proton_name = proton_name
     state.game_base_dir = str(paths.game_base_dir)
     if sgdb_api_key:
         state.extra["sgdb_api_key"] = sgdb_api_key
-    state.extra["bnet_appid"] = appid
     if existing_bnet:
         state.battlenet_exe = str(existing_bnet)
+    if game:
+        state.wow_forever_dir = str(game)
     save_state(paths, state)
 
-    next_steps = (
-        f"阶段一已完成！\n\n"
-        f"• 兼容层：{proton_name}\n"
-        f"• 固定容器目录：{paths.prefix_dir}\n"
-        f"• 国服战网快捷方式 AppID：{appid}\n\n"
-        f"【接下来请你手动完成 2 步】\n"
-        f"1. 重启 Steam，在游戏库运行「国服战网 (Battle.net CN)」，登录你的国服账号。\n"
-        f"2. 在战网中选择《魔兽世界：无限》并点击安装（建议保持默认路径或安装到 {paths.game_base_dir}）。\n\n"
-        f"游戏下载完成后，重新打开本工具箱运行【阶段二：一键装插件、调布局与直进配置】即可开机即玩！"
-    )
+    if game:
+        hint = f"已找到《无限》：{game}。若战网未识别，请在战网中定位已有游戏至 {game.parent}，无需重复下载。"
+    elif inventory.wow:
+        hint = "发现多份《无限》，请在「已有环境」中选择游戏目录。"
+    else:
+        hint = "请在战网安装《无限》，已有游戏可使用定位游戏功能。"
+    next_steps = (f"兼容层：{proton_name}\n容器：{paths.prefix_dir}\n"
+                  f"请使用原有入口或重启 Steam 后打开战网（AppID {appid}）。\n{hint}\n"
+                  "随后可直接配置手柄和插件。")
     ui.info("阶段一完成", next_steps)
     return {"appid": appid, "proton_name": proton_name, "exe": str(target_exe)}
 
@@ -194,6 +235,7 @@ def run_phase2_setup_forever(
     profile_id: Optional[str] = None,
     graphics_preset: Optional[str] = None,
     wow_dir_override: Optional[Path] = None,
+    overwrite: bool = False,
     install_decky_input: Optional[bool] = None,
     decky_manager_id: Optional[str] = None,
     sgdb_api_key: Optional[str] = None,
@@ -203,27 +245,20 @@ def run_phase2_setup_forever(
     """阶段二：自动定位 _forever_，一键装插件、注入画质/手柄布局、生成直进快捷方式与中文输入。"""
     manifest = load_addons_manifest()
     bnet_cfg = manifest["battlenet_cn"]
-    flavor_dir = bnet_cfg.get("client_flavor_dir", "_forever_")
-
-    wow_dir = wow_dir_override or find_wow_forever_dir(paths, state, flavor_dir=flavor_dir)
-    if wow_dir and wow_dir.name != flavor_dir and (wow_dir / flavor_dir).is_dir():
-        wow_dir = wow_dir / flavor_dir
-
-    if not wow_dir or not wow_dir.is_dir():
-        if dry_run:
-            raise FileNotFoundError("未自动检测到 _forever_ 目录，请使用 --wow-dir 指定路径。")
-        picked = ui.pick_directory(
-            "请选择《魔兽世界：无限》的 _forever_ 目录（或 World of Warcraft 主目录）",
-            initial=paths.game_base_dir,
-        )
+    paths = mode_paths(paths, state)
+    addons_only = state.extra.get("environment_mode") == "addons"
+    try:
+        wow_dir = target_game(paths, state, wow_dir_override)
+    except FileNotFoundError:
+        if dry_run or ui.mode_name == "web":
+            raise
+        picked = ui.pick_directory("请选择《无限》_forever_ 或其上级目录", initial=paths.game_base_dir)
         if not picked:
-            ui.warn("已取消", "未选择游戏目录，已取消阶段二配置。")
             return {"cancelled": True}
-        if picked.name != flavor_dir and (picked / flavor_dir).is_dir():
-            picked = picked / flavor_dir
-        if not picked.is_dir():
-            raise FileNotFoundError(f"无效的游戏目录: {picked}")
-        wow_dir = picked
+        wow_dir = target_game(paths, state, picked)
+    bnet_exe = None if addons_only else find_battlenet_exe(paths, state, strict=True)
+    if bnet_exe:
+        paths = for_exe(paths, bnet_exe)
 
     # 选择 UI 套餐
     chosen_profile = profile_id
@@ -251,7 +286,8 @@ def run_phase2_setup_forever(
             f"游戏目录: {wow_dir}\n"
             f"插件套餐: {chosen_profile}\n"
             f"画质档位: {chosen_preset}\n"
-            f"将自动备份现有配置、安装插件、写入 Config.wtf 与账号 CVar、并生成直进快捷方式。",
+            f"先备份，再{'覆盖同名插件并应用预设' if overwrite else '补齐缺失插件、保留已有配置'}。"
+            f"{'使用原启动方式' if addons_only or not bnet_exe else '复用容器 ' + str(paths.prefix_dir)}",
         )
         return {
             "dry_run": True,
@@ -277,45 +313,51 @@ def run_phase2_setup_forever(
         manifest=manifest,
         use_latest=use_latest,
         status_cb=ui.log,
+        preserve_existing=not overwrite,
     )
 
-    # 3. 写入画质/手柄 CVar 预设与账号级 CVar
-    ui.log(f"正在注入 Config.wtf（{GRAPHICS_PRESETS[chosen_preset][0]}）...")
-    cfg_path, cvar_count = apply_graphics_preset(wow_dir, chosen_preset)
-    acc_files = apply_account_cvars(wow_dir)
-    ui.log(f"已更新 {cfg_path.name}（{cvar_count} 项 CVar），同步账号配置 {len(acc_files)} 份")
+    config_exists = (wow_dir / "WTF/Config.wtf").exists()
+    apply_preset = overwrite or not config_exists
+    if apply_preset:
+        apply_graphics_preset(wow_dir, chosen_preset)
+    if overwrite:
+        apply_account_cvars(wow_dir)
 
-    # 4. 更新战网快捷方式 & 生成“魔兽世界：无限 (国服直进)”快捷方式
-    bnet_exe = find_battlenet_exe(paths, state)
+    # 仅配置模式不碰 Steam 入口、兼容层或 Decky 插件。
     protons = list_installed_ge_protons(paths)
     proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
     direct_appid: Optional[int] = None
+    registered = {}
     if bnet_exe and paths.shortcuts_vdf:
-        ui.log(f"检测到战网主程序 {bnet_exe}，正在刷新国服战网并生成直进无限快捷方式...")
+        proton_name = original_proton(paths, bnet_exe, proton_name)
+        ui.log(f"复用战网 {bnet_exe}，检查战网和游戏入口...")
         bnet_appid = register_battlenet_shortcut(paths, bnet_exe, proton_name, region_flag=bnet_cfg["region_flag"])
         direct_appid, launch_bat = register_direct_launch_shortcut(
             paths,
             bnet_exe,
             proton_name,
             product_code=bnet_cfg["launch_product_code"],
+            game=wow_dir,
         )
         ui.log(f"直进脚本已生成: {launch_bat}（AppID={direct_appid}）")
-        effective_key = sgdb_api_key or state.extra.get("sgdb_api_key")
-        apply_shortcut_artwork(paths, bnet_appid, theme="battlenet", sgdb_api_key=effective_key)
-        wow_art = apply_shortcut_artwork(paths, direct_appid, theme="wow_forever", sgdb_api_key=effective_key)
-        if wow_art:
-            ui.log(f"已为直进快捷方式写入游戏库封面（来源: {wow_art.source}，共 {len(wow_art.written_files)} 张）")
+        registered = {bnet_appid: "battlenet", direct_appid: "wow_forever"}
+        state.extra.update(bnet_appid=bnet_appid, wowf_appid=direct_appid)
         state.battlenet_exe = str(bnet_exe)
-        state.extra["bnet_appid"] = bnet_appid
-        state.extra["wowf_appid"] = direct_appid
     else:
-        ui.log("未检测到 Battle.net.exe 或 Steam userdata，已跳过直进快捷方式生成（稍后可在维护箱修复）。")
+        ui.log("保留原启动方式，已跳过直进快捷方式生成。")
+        state.extra.pop("wowf_appid", None)
+
+    sync_steam_artwork(paths, state, ui.log, bnet=bnet_exe, game=wow_dir,
+                       registered=registered, sgdb_api_key=sgdb_api_key)
 
     # 5. 安装 Steam Input 手柄模板
     install_controller_template(paths)
 
     # 6. 可选安装 WoWDeck-Input 中文输入与游戏模式插件管理器（FrostDeck / WoWDeck）
     decky_msgs: List[str] = []
+    decky = check_decky_status(paths)
+    if addons_only:
+        install_decky_input, decky_manager_id = False, "skip"
     should_install_input = install_decky_input
     if should_install_input is None:
         should_install_input = ui.confirm(
@@ -323,7 +365,7 @@ def run_phase2_setup_forever(
             "是否自动下载/安装 WoWDeck-Input（支持 Steam Deck 游戏模式中文拼音与背键语音转文字）？",
             default=True,
         )
-    if should_install_input:
+    if should_install_input and not decky.wowdeck_input_installed:
         ui.log("正在下载/安装 WoWDeck-Input...")
         try:
             _, _, msg = install_wowdeck_input(paths, mirrors, manifest=manifest, use_latest=use_latest)
@@ -345,7 +387,7 @@ def run_phase2_setup_forever(
                 ("skip", "暂不安装（跳过）", "之后随时可在主菜单单独安装"),
             ],
         )
-    if chosen_mgr in ("frostdeck", "wowdeck"):
+    if chosen_mgr in ("frostdeck", "wowdeck") and not decky.installed_plugins.get(chosen_mgr):
         ui.log(f"正在下载/安装 Decky 插件 {chosen_mgr} ...")
         try:
             _, _, mgr_msg = install_decky_plugin(chosen_mgr, paths, mirrors, manifest=manifest, use_latest=use_latest)
@@ -361,18 +403,21 @@ def run_phase2_setup_forever(
     # 保存状态
     state.wow_forever_dir = str(wow_dir)
     state.profile_id = chosen_profile
-    state.graphics_preset = chosen_preset
-    state.proton_name = proton_name
+    if apply_preset:
+        state.graphics_preset = chosen_preset
+    if not addons_only:
+        state.proton_name = proton_name
     save_state(paths, state)
 
     # 汇总结果与进游戏引导
     lines = [
         f"配置完成！游戏目录：{wow_dir}",
         f"• 已安装插件目录：{', '.join(report.installed_folders) or '无'}",
-        f"• 画质与手柄预设：{GRAPHICS_PRESETS[chosen_preset][0]}",
+        f"• 保留原插件：{', '.join(report.skipped_folders) or '无'}",
+        f"• 画质与手柄预设：{GRAPHICS_PRESETS[chosen_preset][0]}" if apply_preset else "• 已保留原有 Config.wtf 和账号配置",
     ]
     if direct_appid:
-        lines.append(f"• Steam 库直进入口：「魔兽世界：无限 (国服直进)」（AppID: {direct_appid}）")
+        lines.append(f"• Steam 游戏入口 AppID：{direct_appid}")
     if report.failed_addons:
         lines.append("\n[部分插件下载失败，可在维护菜单切换镜像后重试]")
         for name, err in report.failed_addons.items():
@@ -394,6 +439,8 @@ def run_phase2_setup_forever(
     return {
         "wow_forever_dir": str(wow_dir),
         "installed_folders": report.installed_folders,
+        "skipped_folders": report.skipped_folders,
+        "applied_preset": apply_preset,
         "failed_addons": report.failed_addons,
         "direct_appid": direct_appid,
     }
@@ -409,19 +456,105 @@ def run_diagnostics_view(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> L
     return [(i.name, i.ok, i.detail) for i in items]
 
 
+def mount_heybox(paths, state, ui, exe=None, dry_run=False):
+    paths = mode_paths(paths, state)
+    target = Path(exe).expanduser().absolute() if exe else find_heybox_exe(paths, state, strict=True)
+    if not target or not target.is_file() or target.suffix.lower() != ".exe":
+        raise FileNotFoundError("请选择黑盒工坊主程序 heyboxwow.exe 或安装包。")
+    installed = target.name.lower() == "heyboxwow.exe"
+    if installed:
+        active = for_exe(paths, target)
+        if state.extra.get("environment_mode") == "isolated" and not target.resolve().is_relative_to(paths.prefix_dir.resolve()):
+            raise ValueError("独立安装模式不挂载外部黑盒工坊。")
+    else:
+        bnet = find_battlenet_exe(paths, state, strict=True)
+        active = for_exe(paths, bnet) if bnet else paths
+    protons = list_installed_ge_protons(paths)
+    proton = original_proton(active, target, state.proton_name or (protons[0] if protons else "proton_experimental"))
+    if dry_run:
+        ui.info("挂载预演", f"{target}\n容器：{active.prefix_dir}，将仅补齐缺失字体。")
+        return
+    appid, fonts = register_heybox_shortcut(active, target, proton)
+    if installed:
+        state.extra["heybox_exe"] = str(target)
+    else:
+        state.extra.pop("heybox_exe", None)
+    state.extra["heybox_appid"] = appid
+    save_state(paths, state)
+    ui.info("黑盒工坊挂载完成", f"AppID {appid} · 容器 {active.prefix_dir}\n中文字体 {len(fonts)} 个。"
+            + ("" if installed else "安装完成后重新挂载，即可切换到主程序。"))
+
+
+def repair_shortcuts(paths, state, ui):
+    if state.extra.get("environment_mode") == "addons":
+        raise ValueError("仅配置模式保留原启动方式，请先切换为复用模式。")
+    paths = mode_paths(paths, state)
+    exe = find_battlenet_exe(paths, state, strict=True)
+    if not exe:
+        raise FileNotFoundError("请先选择战网。")
+    game = find_wow_forever_dir(paths, state)
+    proton = original_proton(paths, exe, state.proton_name or next(iter(list_installed_ge_protons(paths)), "proton_experimental"))
+    ensure_desktop_shortcuts(paths)
+    b_id = register_battlenet_shortcut(paths, exe, proton)
+    state.extra["bnet_appid"] = b_id
+    registered = {b_id: "battlenet"}
+    if game:
+        w_id, _ = register_direct_launch_shortcut(paths, exe, proton, game=game)
+        state.extra["wowf_appid"] = w_id
+        registered[w_id] = "wow_forever"
+    sync_steam_artwork(paths, state, ui.log, bnet=exe, game=game, registered=registered)
+    install_controller_template(paths)
+    save_state(paths, state)
+    ui.info("修复完成", "已检查入口、游戏库封面和手柄模板。重启 Steam 后可查看。")
+
+
+def environment_menu(paths, state, ui):
+    inventory = scan(paths, state)
+    mode = ui.choose("已有环境", f"战网 {len(inventory.bnet)} · 无限 {len(inventory.wow)} · 黑盒工坊 {len(inventory.heybox)}\n"
+                     + "其他版本（不修改）：" + "、".join(map(str, inventory.other)),
+                     [(key, label, "可手动指定路径，自动补齐已识别入口的封面") for key, label in MODES.items()])
+    if not mode:
+        return state
+    picks = {}
+    if mode != "isolated":
+        if state.extra.get("environment_mode") == "isolated":
+            inventory = scan(paths)
+        for key, title in (("wow", "无限目录"), ("bnet", "战网主程序"), ("heybox", "黑盒工坊主程序")):
+            if mode == "addons" and key != "wow":
+                continue
+            items = getattr(inventory, key)
+            choices = [(str(i), str(item), "") for i, item in enumerate(items)]
+            if not items:
+                choices.append(("auto", "未找到，稍后配置", ""))
+            choice = ui.choose(title, "请选择要复用的路径", choices + [("manual", "手动指定", "")])
+            if not choice:
+                return state
+            if choice == "manual":
+                picks[key] = ui.pick_directory(title) if key == "wow" else ui.pick_file(title, pattern="*.exe")
+                if not picks[key]:
+                    return state
+            elif choice != "auto":
+                picks[key] = items[int(choice)]
+    proposed = choose_environment(paths, state, mode, **picks)
+    save_environment(paths, proposed, ui)
+    ui.info("已保存环境", MODES[mode] + "。尚未安装或修改游戏。")
+    return proposed
+
+
 def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> None:
     """主交互循环。"""
     while True:
         choice = ui.choose(
             f"魔兽世界：无限（国服）Steam Deck 一条龙工具箱 v{__version__}",
-            f"当前容器目录: {paths.game_base_dir} | 镜像模式: {state.mirror_id}",
+            f"当前模式：{MODES[state.extra.get('environment_mode', 'reuse')]} | 镜像模式：{state.mirror_id}",
             [
+                ("environment", "检测并选择已有环境", "复用已有安装、只装插件、独立安装或手动指定路径"),
                 ("phase1", "【阶段一】一键装环境 & 国服战网", "安装 GE-Proton、下载国服战网、写入 --setregion=CN 与手柄模板"),
                 ("phase2", "【阶段二】一键装插件、调布局与直进配置", "下载完游戏后运行：装手柄 UI、画质预设、直进封面与中文语音输入"),
                 ("update_addons", "一键更新当前套餐插件", "从 GitHub 拉取最新版本覆盖更新 AddOns"),
                 ("decky_plugins", "安装 Decky 掌机插件（中文输入 / FrostDeck / WoWDeck）", "游戏模式打字语音、侧边栏直装 CurseForge/GitHub 插件"),
                 ("curseforge", "一键安装 CurseForge 客户端（Linux AppImage）", "桌面端搜索安装 DeckUIForever / DeckKit / ConsolePort 等成品组合"),
-                ("heybox", "挂载黑盒工坊到同一容器（国服汉化整合包 + 中文字体修复）", "复用魔兽 Proton 容器直接识别游戏目录，自动补齐中文字体防方块"),
+                ("heybox", "挂载黑盒工坊", "保留原容器，新装时使用战网容器，补齐缺失中文字体"),
                 ("artwork", "配置 Steam 游戏库封面（SteamGridDB / 本地图片 / 默认）", "美化游戏模式封面、背景横幅与 Logo"),
                 ("import_zip", "导入本地插件压缩包 (.zip)", "自动识别 .toc 并安装黑盒工坊/CurseForge/NGA 下载的 ZIP 插件"),
                 ("switch_preset", "切换 Steam Deck 画质与帧率档位", "在 30fps 续航 / 45fps 均衡 / 60fps 流畅之间一键切换"),
@@ -432,7 +565,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 ("remote_assist", "远程协助隧道（临时反向 SSH）", "一键连回中转服务器，结束即断零残留"),
                 ("mirror", "切换 / 配置自定义镜像源", "自动测速，或接入自建 CDN / 反代加速地址与鉴权 Token"),
                 ("self_update", "检查并一键更新工具箱本程序", "通过当前镜像源远程拉取最新版并自动刷新桌面快捷入口"),
-                ("repair", "SteamOS 更新后一键修复", "重写快捷方式、重新绑定 Proton、恢复手柄模板与桌面图标"),
+                ("repair", "SteamOS 更新后一键修复", "补齐快捷方式和封面、恢复手柄模板与桌面图标"),
                 ("decky_hint", "查看 Decky Loader 安装命令", "尚未装 Decky 插件商店时可查看官方一键命令"),
                 ("uninstall", "干净卸载工具配置", "移除快捷方式与脚本（默认安全保留游戏本体与备份）"),
             ],
@@ -441,19 +574,25 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
             break
 
         try:
-            if choice == "phase1":
+            if choice == "environment":
+                state = environment_menu(paths, state, ui)
+            elif choice == "phase1":
                 run_phase1_prepare_battlenet(paths, state, ui)
                 if ui.confirm("重启 Steam", "是否现在关闭 Steam（重新打开后即可看到国服战网快捷方式）？", default=False):
                     restart_steam_safely()
             elif choice == "phase2":
-                run_phase2_setup_forever(paths, state, ui)
+                policy = ui.choose("配置范围", "先备份已有 AddOns 与 WTF，取消则不执行。", [
+                    ("keep", "仅补齐缺失项（推荐）", "保留同名插件、已有画质和账号设置"),
+                    ("replace", "备份后覆盖", "替换同名插件，更新画质和账号设置"),
+                ])
+                if policy:
+                    run_phase2_setup_forever(paths, state, ui, overwrite=policy == "replace")
             elif choice == "update_addons":
-                wow_dir = find_wow_forever_dir(paths, state)
-                if not wow_dir:
-                    ui.warn("未检测到游戏", "未找到 _forever_ 目录，请先运行阶段二指定游戏目录。")
-                else:
+                wow_dir = target_game(paths, state)
+                if ui.confirm("确认更新", f"备份后替换 {wow_dir} 的同名套餐插件？", default=False):
                     mirrors = resolve_ordered_mirrors(paths, state, ui)
                     manifest = load_effective_manifest(paths, mirrors)
+                    backup_wow_data(paths, wow_dir)
                     report = install_profile_addons(
                         wow_dir, state.profile_id, mirrors, paths.cache_dir, manifest=manifest, status_cb=ui.log
                     )
@@ -482,58 +621,27 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                     f"打开 CurseForge 后若未自动识别游戏，手动指向你的 World of Warcraft 主目录即可一键安装 DeckKit / OPie / DynamicCam 等插件。",
                 )
             elif choice == "heybox":
-                detected = find_heybox_exe(paths, state)
-                target_exe = detected
-                if target_exe and not ui.confirm(
-                    "检测到已安装黑盒工坊",
-                    f"已找到 {target_exe}，是否直接刷新快捷方式并补齐中文字体？（选“否”可重新选择安装包 .exe）",
-                    default=True,
-                ):
-                    target_exe = None
-                if not target_exe:
-                    ui.info(
-                        "准备黑盒工坊 Windows 安装包",
-                        f"黑盒工坊无原生 Linux 版，请先在桌面浏览器访问官网下载 Windows 安装包（.exe）：\n"
-                        f"{HEYBOX_DOWNLOAD_PAGE}\n\n"
-                        f"接下来请选择你下载好的黑盒工坊 .exe 文件，本工具会自动将它挂载到与魔兽世界相同的 Proton 容器并补齐中文字体。",
-                    )
-                    target_exe = ui.pick_file("请选择黑盒工坊安装包或主程序 (.exe)", initial=paths.home / "Downloads", pattern="*.exe")
-                if target_exe and target_exe.is_file():
-                    protons = list_installed_ge_protons(paths)
-                    proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
-                    hb_appid, fonts = register_heybox_shortcut(
-                        paths,
-                        target_exe,
-                        proton_name,
-                        sgdb_api_key=state.extra.get("sgdb_api_key"),
-                    )
-                    state.extra["heybox_exe"] = str(target_exe)
-                    state.extra["heybox_appid"] = hb_appid
-                    save_state(paths, state)
-                    ui.info(
-                        "黑盒工坊挂载完成",
-                        f"• Steam 快捷方式：「黑盒工坊 (国服魔兽插件)」（AppID: {hb_appid}）\n"
-                        f"• 复用容器：{paths.prefix_dir}（与国服战网共享虚拟 C 盘）\n"
-                        f"• 已补齐中文字体：{len(fonts)} 个\n\n"
-                        f"重启 Steam 后运行该快捷方式即可安装/打开黑盒工坊，游戏路径直接选择 C:\\Program Files (x86)\\World of Warcraft。\n"
-                        f"（若首次是挂载的安装包，安装完成后再点一次本菜单即可自动切换为主程序 heyboxwow.exe）",
-                    )
+                target = find_heybox_exe(paths, state, strict=True)
+                if not target or not ui.confirm("复用黑盒工坊", f"使用 {target} 并补齐缺失字体？"):
+                    ui.info("选择黑盒工坊", f"可选择已有主程序或安装包。下载地址 {HEYBOX_DOWNLOAD_PAGE}")
+                    target = ui.pick_file("选择 .exe", initial=paths.home / "Downloads", pattern="*.exe")
+                if target:
+                    mount_heybox(paths, state, ui, target)
             elif choice == "artwork":
-                bnet_id = state.extra.get("bnet_appid")
-                wowf_id = state.extra.get("wowf_appid")
+                bnet_id, wowf_id = artwork_ids(paths, state)
                 if not bnet_id and not wowf_id:
                     ui.warn("暂无快捷方式记录", "请先执行阶段一或阶段二（或运行一次“SteamOS 更新后一键修复”）后再设置封面。")
                 else:
                     art_mode = ui.choose(
                         "选择封面来源",
-                        "若已在环境变量设置 STEAMGRIDDB_API_KEY，选默认/在线即可自动拉取官方社区封面：",
+                        "手动换图会替换已有图片。日常使用会自动保留自定义封面。",
                         [
-                            ("auto", "自动（有 SteamGridDB Key 拉社区图，否则生成默认金蓝封面）", ""),
+                            ("auto", "自动（有 SteamGridDB Key 时在线获取，否则使用内置社区原图）", ""),
                             ("custom", "从本地文件夹导入自定义封面", "目录内放 capsule.png / wide.png / hero.png / logo.png"),
                         ],
                     )
                     custom_dir = ui.pick_directory("请选择包含自定义封面的文件夹") if art_mode == "custom" else None
-                    if art_mode:
+                    if art_mode and (art_mode != "custom" or custom_dir):
                         results = []
                         if bnet_id:
                             r = apply_shortcut_artwork(paths, int(bnet_id), theme="battlenet", sgdb_api_key=state.extra.get("sgdb_api_key"))
@@ -551,23 +659,23 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 if wow_dir:
                     zip_file = ui.pick_file("请选择要安装的魔兽插件 ZIP 压缩包", initial=paths.home / "Downloads")
                     if zip_file and zip_file.is_file():
+                        wow_dir = target_game(paths, state, wow_dir)
+                        backup_wow_data(paths, wow_dir)
                         folders = install_addon_zip(zip_file, wow_dir)
                         ui.info("导入成功", f"已安装至 {wow_dir / 'Interface' / 'AddOns'}：\n" + ", ".join(folders))
             elif choice == "switch_preset":
-                wow_dir = find_wow_forever_dir(paths, state)
-                if not wow_dir:
-                    ui.warn("未检测到游戏", "未找到 _forever_ 目录。")
-                else:
-                    p = ui.choose(
-                        "切换画质档位",
-                        "请选择目标画质与帧率档位：",
-                        [(k, label, "") for k, (label, _) in GRAPHICS_PRESETS.items()],
-                    )
-                    if p:
-                        apply_graphics_preset(wow_dir, p)
-                        state.graphics_preset = p
-                        save_state(paths, state)
-                        ui.info("切换成功", f"已应用 {GRAPHICS_PRESETS[p][0]} 至 Config.wtf。")
+                wow_dir = target_game(paths, state)
+                p = ui.choose(
+                    "切换画质档位",
+                    "请选择目标画质与帧率档位：",
+                    [(k, label, "") for k, (label, _) in GRAPHICS_PRESETS.items()],
+                )
+                if p:
+                    backup_wow_data(paths, wow_dir)
+                    apply_graphics_preset(wow_dir, p)
+                    state.graphics_preset = p
+                    save_state(paths, state)
+                    ui.info("切换成功", f"已应用 {GRAPHICS_PRESETS[p][0]} 至 Config.wtf。")
             elif choice == "backup":
                 wow_dir = find_wow_forever_dir(paths, state)
                 if not wow_dir:
@@ -576,7 +684,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                     arc = backup_wow_data(paths, wow_dir)
                     ui.info("备份完成", f"已打包保存至:\n{arc}")
             elif choice == "restore":
-                wow_dir = find_wow_forever_dir(paths, state)
+                wow_dir = target_game(paths, state)
                 backups = list_backups(paths)
                 if not wow_dir or not backups:
                     ui.warn("无法还原", "未找到游戏目录或尚无可用备份文件。")
@@ -705,22 +813,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                         ui.info("工具箱更新完成", res["message"])
                         break
             elif choice == "repair":
-                ensure_desktop_shortcuts(paths)
-                bnet_exe = find_battlenet_exe(paths, state)
-                protons = list_installed_ge_protons(paths)
-                proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
-                if not bnet_exe:
-                    ui.warn("未找到战网", "未检测到 Battle.net.exe，建议先执行阶段一。")
-                else:
-                    b_id = register_battlenet_shortcut(paths, bnet_exe, proton_name)
-                    w_id, _ = register_direct_launch_shortcut(paths, bnet_exe, proton_name)
-                    apply_shortcut_artwork(paths, b_id, theme="battlenet", sgdb_api_key=state.extra.get("sgdb_api_key"))
-                    apply_shortcut_artwork(paths, w_id, theme="wow_forever", sgdb_api_key=state.extra.get("sgdb_api_key"))
-                    install_controller_template(paths)
-                    state.extra["bnet_appid"] = b_id
-                    state.extra["wowf_appid"] = w_id
-                    save_state(paths, state)
-                    ui.info("修复完成", f"已重新写入国服战网、无限直进快捷方式（绑定 {proton_name}）、游戏库封面及手柄模板，重启 Steam 即可生效。")
+                repair_shortcuts(paths, state, ui)
             elif choice == "decky_hint":
                 ui.info(
                     "Decky Loader 安装说明",

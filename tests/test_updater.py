@@ -98,6 +98,25 @@ class TestUpdater(unittest.TestCase):
             self.assertTrue((paths.home / "Desktop" / "wow-forever-cn-deck.desktop").is_file())
             self.assertTrue((paths.home / ".local" / "share" / "applications" / "wow-forever-cn-deck.desktop").is_file())
 
+    def test_stale_mirror_archive_keeps_current_installation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._make_paths(root)
+            installed = root / "installed"
+            installed.mkdir()
+            entry = installed / "wowdeck-cn.py"
+            entry.write_text("# intact", encoding="utf-8")
+            remote = RemoteVersionInfo(version="9.9.9", repo="example/toolbox", branch="main")
+
+            def stale_download(url, dest, **kwargs):
+                return _build_fake_release_tar(dest, "9.9.8")
+
+            with patch("wowdeck_cn.updater.download_file", side_effect=stale_download):
+                with self.assertRaisesRegex(ValueError, "9.9.8.*9.9.9"):
+                    perform_self_update(paths, [], install_dir=installed, remote_info=remote)
+            self.assertEqual(entry.read_text(encoding="utf-8"), "# intact")
+            self.assertFalse(list(root.glob(".installed.bak.*")))
+
     def test_perform_self_update_guards_git_dev_repo_and_corrupt_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

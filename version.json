@@ -1,6 +1,6 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "repo": "Triple3h/wow-forever-cn-deck",
   "branch": "main",
-  "notes": "新增零第三方依赖的魔兽世界风独立桌面启动器（--ui web，支持 SteamOS 独立窗口与 macOS 本地预览、回环令牌鉴权、SSE 实时日志、九宫格锻金边框与自定义 SVG 桌面徽记）。"
+  "notes": "可复用已安装的战网和《魔兽世界：无限》。新旧 Steam 入口都会自动补齐封面，已有插件和游戏设置默认保留。"
 }

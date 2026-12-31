@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from wowdeck_cn.discovery import find_battlenet_exe, find_wow_forever_dir
+
 
 DEFAULT_GAME_BASE_NAME = "WoWForeverCN"
 CONFIG_DIR_NAME = "wow-forever-cn-deck"
@@ -23,10 +25,11 @@ class DeckPaths:
     config_dir: Path
     decky_root: Path
     steam_user_id: Optional[str] = None
+    compat_data: Optional[Path] = None
 
     @property
     def prefix_dir(self) -> Path:
-        return self.game_base_dir / "pfx"
+        return self.compat_data or self.game_base_dir / "pfx"
 
     @property
     def wine_drive_c(self) -> Path:
@@ -192,72 +195,6 @@ def save_state(paths: DeckPaths, state: ToolState) -> None:
         encoding="utf-8",
     )
     tmp.replace(paths.state_file)
-
-
-def find_battlenet_exe(paths: DeckPaths, state: Optional[ToolState] = None) -> Optional[Path]:
-    """自动定位已安装的 Battle.net.exe（优先固定 Prefix，其次标准 compatdata）。"""
-    candidates: List[Path] = []
-    if state and state.battlenet_exe:
-        candidates.append(Path(state.battlenet_exe))
-
-    rel_paths = [
-        Path("Program Files (x86)") / "Battle.net" / "Battle.net.exe",
-        Path("Program Files") / "Battle.net" / "Battle.net.exe",
-        Path("Battle.net") / "Battle.net.exe",
-    ]
-    for drive_c in [paths.wine_drive_c, paths.prefix_dir / "drive_c"]:
-        for rel in rel_paths:
-            candidates.append(drive_c / rel)
-
-    compatdata = paths.steam_root / "steamapps" / "compatdata"
-    if compatdata.is_dir():
-        for entry in sorted(compatdata.iterdir()):
-            for rel in rel_paths:
-                candidates.append(entry / "pfx" / "drive_c" / rel)
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def find_wow_forever_dir(
-    paths: DeckPaths,
-    state: Optional[ToolState] = None,
-    flavor_dir: str = "_forever_",
-) -> Optional[Path]:
-    """自动探测《魔兽世界：无限》`_forever_` 目录（覆盖 Prefix、~/Games、TF 卡与 compatdata）。"""
-    candidates: List[Path] = []
-    if state and state.wow_forever_dir:
-        saved = Path(state.wow_forever_dir)
-        candidates.append(saved)
-        candidates.append(saved / flavor_dir)
-
-    search_roots = [
-        paths.wine_drive_c / "Program Files (x86)" / "World of Warcraft",
-        paths.wine_drive_c / "Program Files" / "World of Warcraft",
-        paths.wine_drive_c / "World of Warcraft",
-        paths.prefix_dir / "drive_c" / "Program Files (x86)" / "World of Warcraft",
-        paths.game_base_dir / "World of Warcraft",
-        paths.home / "Games" / "World of Warcraft",
-        paths.home / "myGame" / "World of Warcraft",
-        Path("/run/media/mmcblk0p1/World of Warcraft"),
-        Path("/run/media/mmcblk0p1/Games/World of Warcraft"),
-    ]
-    for root in search_roots:
-        candidates.append(root / flavor_dir)
-
-    compatdata = paths.steam_root / "steamapps" / "compatdata"
-    if compatdata.is_dir():
-        for entry in sorted(compatdata.iterdir()):
-            candidates.append(
-                entry / "pfx" / "drive_c" / "Program Files (x86)" / "World of Warcraft" / flavor_dir
-            )
-
-    for candidate in candidates:
-        if candidate.is_dir() and candidate.name == flavor_dir:
-            return candidate
-    return None
 
 
 def is_steamos() -> bool:

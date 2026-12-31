@@ -88,7 +88,7 @@ def write_shortcuts_vdf(path: Path, shortcuts: List[Dict[str, Any]], backup: boo
     """将快捷方式列表原子写回 shortcuts.vdf，写入前自动备份原文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     if backup and path.is_file():
-        bak = path.with_name(f"{path.name}.bak.{int(time.time())}")
+        bak = path.with_name(f"{path.name}.bak.{time.time_ns()}")
         shutil.copy2(path, bak)
 
     indexed = {str(idx): entry for idx, entry in enumerate(shortcuts)}
@@ -265,7 +265,7 @@ def set_compat_tool_mapping(
     if config_vdf_path.is_file():
         data = parse_text_vdf(config_vdf_path.read_text(encoding="utf-8", errors="replace"))
         if backup:
-            bak = config_vdf_path.with_name(f"{config_vdf_path.name}.bak.{int(time.time())}")
+            bak = config_vdf_path.with_name(f"{config_vdf_path.name}.bak.{time.time_ns()}")
             shutil.copy2(config_vdf_path, bak)
     else:
         config_vdf_path.parent.mkdir(parents=True, exist_ok=True)
@@ -273,8 +273,10 @@ def set_compat_tool_mapping(
 
     cur = data
     for key in ("InstallConfigStore", "Software", "Valve", "Steam", "CompatToolMapping"):
-        if key not in cur or not isinstance(cur[key], dict):
-            cur[key] = {}
+        key = next((k for k in cur if k.lower() == key.lower()), key)
+        if key in cur and not isinstance(cur[key], dict):
+            raise ValueError(f"Steam 配置结构异常，已停止写入 {key}")
+        cur.setdefault(key, {})
         cur = cur[key]
 
     cur[str(appid)] = {

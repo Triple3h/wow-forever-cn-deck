@@ -18,5 +18,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Check bash installer syntax
         run: bash -n install.sh
+      - name: Check changelog and release metadata
+        run: python3 scripts/sync_version.py --check
       - name: Run unit and integration tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v

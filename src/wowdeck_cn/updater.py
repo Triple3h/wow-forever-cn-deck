@@ -223,6 +223,18 @@ def perform_self_update(
         if not (staging / "wowdeck-cn.py").is_file() or not (staging / "src" / "wowdeck_cn" / "__init__.py").is_file():
             raise ValueError("下载的更新包结构不完整（缺少 wowdeck-cn.py 或 src/wowdeck_cn），已中止更新。")
 
+        # 镜像可能分别缓存版本清单和 main 分支归档，替换前核对实际下载的版本。
+        try:
+            packaged = json.loads((staging / "version.json").read_text(encoding="utf-8"))
+            packaged_version = packaged["version"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError("更新包缺少有效的 version.json，已保留当前版本。") from exc
+        if packaged_version != info.version:
+            raise ValueError(
+                f"更新包版本 {packaged_version} 与检查到的 {info.version} 不一致，"
+                "已保留当前版本。请稍后重试或切换镜像。"
+            )
+
         backup_dir = target_dir.parent / f".{target_dir.name}.bak.{int(time.time())}"
         target_dir.parent.mkdir(parents=True, exist_ok=True)
 

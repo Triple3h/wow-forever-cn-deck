@@ -11,7 +11,8 @@ from typing import List, Optional
 
 from wowdeck_cn.curseforge import get_curseforge_appimage_path, is_curseforge_installed
 from wowdeck_cn.decky import check_decky_status
-from wowdeck_cn.heybox import SHORTCUT_HEYBOX_NAME, find_heybox_exe
+from wowdeck_cn import get_repo_root
+from wowdeck_cn.heybox import find_heybox_exe
 from wowdeck_cn.env import (
     DeckPaths,
     ToolState,
@@ -19,11 +20,14 @@ from wowdeck_cn.env import (
     find_wow_forever_dir,
     is_steamos,
 )
+from wowdeck_cn.discovery import scan, mode_paths, for_exe, same_executable, shortcut_exe
 from wowdeck_cn.presets import parse_wtf_cvars
 from wowdeck_cn.steam import (
-    SHORTCUT_BNET_NAME,
-    SHORTCUT_WOWF_NAME,
+    entry_identity,
+    entry_key,
     list_installed_ge_protons,
+    managed_files,
+    save_managed,
 )
 from wowdeck_cn.vdf import read_shortcuts_vdf, write_shortcuts_vdf
 
@@ -35,7 +39,8 @@ class DiagnosticItem:
     detail: str
 
 
-def run_diagnostics(paths: DeckPaths, state: ToolState) -> List[DiagnosticItem]:
+def run_diagnostics(paths: DeckPaths, state: ToolState, inventory=None) -> List[DiagnosticItem]:
+    inventory = inventory or scan(paths, state)
     items: List[DiagnosticItem] = []
 
     items.append(
@@ -69,21 +74,21 @@ def run_diagnostics(paths: DeckPaths, state: ToolState) -> List[DiagnosticItem]:
         )
     )
 
-    bnet = find_battlenet_exe(paths, state)
+    bnet = find_battlenet_exe(paths, state, inventory=inventory)
     items.append(
         DiagnosticItem(
             name="国服战网 (Battle.net.exe)",
             ok=bnet is not None,
-            detail=str(bnet) if bnet else "尚未安装（请完成阶段一并登录战网）",
+            detail=str(bnet) if bnet else ("请选择已有战网或检查挂载" if inventory.bnet or state.battlenet_exe else "未检测到战网"),
         )
     )
 
-    wowf = find_wow_forever_dir(paths, state)
+    wowf = find_wow_forever_dir(paths, state, inventory=inventory)
     items.append(
         DiagnosticItem(
             name="《魔兽世界：无限》客户端 (_forever_)",
             ok=wowf is not None,
-            detail=str(wowf) if wowf else "未检测到（请在战网中安装《魔兽世界：无限》）",
+            detail=str(wowf) if wowf else ("请选择已有客户端或检查挂载" if inventory.wow or state.wow_forever_dir else "未检测到《无限》"),
         )
     )
 
@@ -102,9 +107,11 @@ def run_diagnostics(paths: DeckPaths, state: ToolState) -> List[DiagnosticItem]:
         )
 
     if paths.shortcuts_vdf and paths.shortcuts_vdf.is_file():
-        names = {s.get("AppName") for s in read_shortcuts_vdf(paths.shortcuts_vdf)}
-        has_bnet = SHORTCUT_BNET_NAME in names
-        has_wowf = SHORTCUT_WOWF_NAME in names
+        shortcuts = read_shortcuts_vdf(paths.shortcuts_vdf)
+        has_bnet = any((bnet and same_executable(shortcut_exe(s), bnet)) or
+                       s.get("appid") == state.extra.get("bnet_appid") for s in shortcuts)
+        has_wowf = any(shortcut_exe(s).name == "launch-wowf.bat" or
+                       s.get("appid") == state.extra.get("wowf_appid") for s in shortcuts)
         items.append(
             DiagnosticItem(
                 name="Steam 非 Steam 快捷方式",
@@ -144,8 +151,9 @@ def run_diagnostics(paths: DeckPaths, state: ToolState) -> List[DiagnosticItem]:
         )
     )
 
-    hb = find_heybox_exe(paths, state)
-    fonts_dir = paths.wine_drive_c / "windows" / "Fonts"
+    hb = find_heybox_exe(paths, state, inventory=inventory)
+    hb_paths = for_exe(mode_paths(paths, state), hb) if hb else mode_paths(paths, state)
+    fonts_dir = hb_paths.wine_drive_c / "windows" / "Fonts"
     font_count = sum(1 for p in fonts_dir.iterdir() if p.is_file()) if fonts_dir.is_dir() else 0
     items.append(
         DiagnosticItem(
@@ -165,7 +173,7 @@ def backup_wow_data(paths: DeckPaths, wow_forever_dir: Path) -> Path:
     """打包备份 AddOns、WTF 与工具状态文件到 backups 目录。"""
     paths.backup_dir.mkdir(parents=True, exist_ok=True)
     ts = time.strftime("%Y%m%d-%H%M%S")
-    archive = paths.backup_dir / f"wow-forever-backup-{ts}.tar.gz"
+    archive = paths.backup_dir / f"wow-forever-backup-{ts}-{time.time_ns()}.tar.gz"
     with tarfile.open(archive, "w:gz") as tf:
         for rel in ("Interface/AddOns", "WTF"):
             target = wow_forever_dir / rel
@@ -205,18 +213,21 @@ def restore_wow_backup(archive_path: Path, wow_forever_dir: Path) -> List[str]:
 def uninstall_toolbox(paths: DeckPaths, remove_prefix_and_game: bool = False) -> List[str]:
     """干净移除工具创建的快捷方式、手柄模板和包装脚本；默认保留玩家游戏本体与备份。"""
     removed: List[str] = []
+    records = managed_files(paths)
 
     if paths.shortcuts_vdf and paths.shortcuts_vdf.is_file():
         existing = read_shortcuts_vdf(paths.shortcuts_vdf)
         filtered = [
             s for s in existing
-            if s.get("AppName") not in (SHORTCUT_BNET_NAME, SHORTCUT_WOWF_NAME, SHORTCUT_HEYBOX_NAME)
+            if records.get(entry_key(paths, s), {}).get("identity") != entry_identity(s)
         ]
         if len(filtered) != len(existing):
             write_shortcuts_vdf(paths.shortcuts_vdf, filtered)
+            for entry in existing:
+                records.pop(entry_key(paths, entry), None)
             removed.append("已从 Steam 库移除国服战网与无限直进快捷方式")
 
-    launcher_dir = paths.wine_drive_c / "wowdeck_cn"
+    launcher_dir = paths.config_dir / "launchers"
     if launcher_dir.is_dir():
         shutil.rmtree(launcher_dir)
         removed.append(f"已删除直进脚本目录: {launcher_dir}")
@@ -229,7 +240,10 @@ def uninstall_toolbox(paths: DeckPaths, remove_prefix_and_game: bool = False) ->
             else []
         ),
     ]:
-        if tpl.is_file():
+        if records.get(str(tpl)) == "template" and tpl.is_file() and not tpl.is_symlink():
+            if tpl.read_bytes() != (get_repo_root() / "presets/steam_input" / tpl.name).read_bytes():
+                continue
+            records.pop(str(tpl))
             tpl.unlink()
             removed.append(f"已移除手柄模板: {tpl}")
 
@@ -238,7 +252,13 @@ def uninstall_toolbox(paths: DeckPaths, remove_prefix_and_game: bool = False) ->
         removed.append(f"已清理下载缓存: {paths.cache_dir}")
 
     if remove_prefix_and_game and paths.prefix_dir.is_dir():
-        shutil.rmtree(paths.prefix_dir)
-        removed.append(f"已删除 Proton 容器及其中游戏文件: {paths.prefix_dir}")
+        if records.get(str(paths.prefix_dir)) == "prefix" and not paths.prefix_dir.is_symlink():
+            shutil.rmtree(paths.prefix_dir)
+            records.pop(str(paths.prefix_dir))
+            removed.append(f"已删除工具箱创建的容器：{paths.prefix_dir}")
+        else:
+            removed.append(f"未确认由工具箱创建，已保留容器：{paths.prefix_dir}")
+    if (paths.config_dir / "managed.json").exists():
+        save_managed(paths, records)
 
     return removed
