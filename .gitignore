@@ -8,3 +8,9 @@ build/
 .DS_Store
 *.bak
 *.log
+deploy/tencent-cloud/.env
+deploy/tencent-cloud/tokens.map
+deploy/tencent-cloud/frps.toml
+deploy/tencent-cloud/manifests/*.json
+deploy/tencent-cloud/cache/
+deploy/tencent-cloud/rustdesk-data/

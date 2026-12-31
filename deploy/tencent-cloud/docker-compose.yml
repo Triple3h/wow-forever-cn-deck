@@ -1,0 +1,50 @@
+services:
+  mirror-gateway:
+    image: nginx:alpine
+    container_name: wowdeck-mirror-gateway
+    restart: unless-stopped
+    ports:
+      - "${MIRROR_BIND_ADDR:-127.0.0.1}:${MIRROR_PORT:-18080}:18080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./tokens.map:/etc/nginx/conf.d/tokens.map:ro
+      - ./manifests:/srv/manifests:ro
+      - ./cache:/var/cache/nginx/wowdeck
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:18080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # 可选：若想用 frp 替代纯 SSH 反向隧道，启动时加 --profile frp
+  frps:
+    image: fatedier/frps:v0.61.1
+    container_name: wowdeck-frps
+    profiles: ["frp"]
+    restart: unless-stopped
+    ports:
+      - "${FRP_BIND_PORT:-7000}:7000"
+      - "10000-10020:10000-10020"
+    volumes:
+      - ./frps.toml:/etc/frp/frps.toml:ro
+
+  # 可选：自建 RustDesk 备用图形远控中继，启动时加 --profile rustdesk
+  hbbs:
+    image: rustdesk/rustdesk-server:latest
+    container_name: wowdeck-rustdesk-hbbs
+    profiles: ["rustdesk"]
+    command: hbbs -r ${SERVER_PUBLIC_IP}:21117 -k _
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./rustdesk-data:/root
+
+  hbbr:
+    image: rustdesk/rustdesk-server:latest
+    container_name: wowdeck-rustdesk-hbbr
+    profiles: ["rustdesk"]
+    command: hbbr -k _
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./rustdesk-data:/root

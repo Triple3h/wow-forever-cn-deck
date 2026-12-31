@@ -91,6 +91,11 @@ python3 wowdeck-cn.py import-zip ~/Downloads/OPie.zip
 # 一键导出自动脱敏的远程排障日志包（发给远程技术支持排障）
 python3 wowdeck-cn.py export-support
 
+# 方案三：发起/查看/关闭临时加密反向 SSH 远程协助隧道（腾讯云纯 IP 可用）
+python3 wowdeck-cn.py remote-assist start --relay-host <腾讯云IP> --remote-port 10022 --mirror-port 18080 --background
+python3 wowdeck-cn.py remote-assist status
+python3 wowdeck-cn.py remote-assist stop --remove-temp-key
+
 # 接入可插拔国内专属高速镜像源（支持防盗刷 Token 与远程插件清单热更新）
 python3 wowdeck-cn.py set-mirror \
   --url https://cdn.yourdomain.com/gh/ \

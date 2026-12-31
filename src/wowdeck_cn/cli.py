@@ -15,6 +15,12 @@ from wowdeck_cn.decky import install_decky_plugin
 from wowdeck_cn.env import build_deck_paths, find_wow_forever_dir, load_state, save_state
 from wowdeck_cn.heybox import find_heybox_exe, register_heybox_shortcut
 from wowdeck_cn.mirrors import remove_custom_mirror, save_custom_mirror
+from wowdeck_cn.remote_assist import (
+    RemoteAssistConfig,
+    get_assist_status,
+    start_remote_assist,
+    stop_remote_assist,
+)
 from wowdeck_cn.steam import list_installed_ge_protons
 from wowdeck_cn.support import append_log, export_support_bundle
 from wowdeck_cn.maintenance import backup_wow_data, restore_wow_backup, uninstall_toolbox
@@ -80,6 +86,22 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--auth-scheme", default="Bearer", help="鉴权前缀（默认 Bearer，可设为空串）")
     sm.add_argument("--manifest-url", default="", help="可选远程 addons.json 热更新清单 URL")
     sm.add_argument("--remove", action="store_true", help="移除指定 --id 的专属镜像并切回 auto")
+
+    ra = sub.add_parser("remote-assist", help="方案三：发起/查看/关闭临时加密反向 SSH 远程协助隧道")
+    ra_sub = ra.add_subparsers(dest="assist_action", required=True)
+    ra_start = ra_sub.add_parser("start", help="启动反向 SSH 隧道（仅绑定中转机 127.0.0.1，零公网裸露）")
+    ra_start.add_argument("--relay-host", required=True, help="中转服务器公网 IP 或域名")
+    ra_start.add_argument("--relay-ssh-port", type=int, default=22, help="中转服务器 SSH 端口（默认 22）")
+    ra_start.add_argument("--relay-user", default="wowassist", help="中转服务器受限账户名（默认 wowassist）")
+    ra_start.add_argument("--remote-port", type=int, default=10022, help="中转服务器回环转发端口（默认 10022）")
+    ra_start.add_argument("--local-ssh-port", type=int, default=22, help="本机 Steam Deck SSH 端口（默认 22）")
+    ra_start.add_argument("--mirror-port", type=int, default=None, help="可选：把中转机内网镜像网关加密转发到本地指定端口（如 18080）")
+    ra_start.add_argument("--remote-mirror-port", type=int, default=18080, help="中转机内网镜像网关端口（默认 18080）")
+    ra_start.add_argument("--identity", type=Path, default=None, help="可选：一次性临时私钥路径")
+    ra_start.add_argument("--background", action="store_true", help="后台运行并记录 PID，便于后续执行 stop")
+    ra_sub.add_parser("status", help="查看当前远程协助隧道与本机 sshd 状态")
+    ra_stop = ra_sub.add_parser("stop", help="关闭后台远程协助隧道并清理状态")
+    ra_stop.add_argument("--remove-temp-key", action="store_true", help="同时删除 config 目录中的 temp_assist_key 临时密钥")
 
     art = sub.add_parser("apply-artwork", help="为 Steam 库快捷方式写入封面/横幅（SteamGridDB / 本地目录 / 默认）")
     art.add_argument("--appid", type=int, default=None, help="指定快捷方式 AppID（默认读取已记录的无限直进 AppID）")
@@ -189,6 +211,47 @@ def main(argv: Optional[List[str]] = None) -> int:
                 state.mirror_id = saved.id
                 save_state(paths, state)
                 ui.info("专属镜像已启用", f"{saved.name} ({saved.id}) -> {saved.github_prefix}")
+        elif args.command == "remote-assist":
+            if args.assist_action == "start":
+                cfg = RemoteAssistConfig(
+                    relay_host=args.relay_host,
+                    relay_ssh_port=args.relay_ssh_port,
+                    relay_user=args.relay_user,
+                    remote_port=args.remote_port,
+                    local_ssh_port=args.local_ssh_port,
+                    local_mirror_port=args.mirror_port,
+                    remote_mirror_port=args.remote_mirror_port,
+                    identity_file=args.identity,
+                )
+                res = start_remote_assist(paths, cfg, background=args.background)
+                append_log(paths, f"启动远程协助隧道: {cfg.relay_host}:{cfg.remote_port} (bg={args.background})")
+                if args.background:
+                    ui.info(
+                        "远程协助隧道已在后台启动",
+                        f"PID: {res['pid']}\n"
+                        f"技术支持连接命令:\n{res['operator_hint']}\n\n"
+                        f"交付结束后请执行: python3 wowdeck-cn.py remote-assist stop --remove-temp-key",
+                    )
+            elif args.assist_action == "status":
+                st = get_assist_status(paths)
+                sshd_msg = "运行中" if st["local_sshd"]["sshd_active"] else "未启动"
+                if st["active"]:
+                    ui.info(
+                        "远程协助隧道状态",
+                        f"状态: 运行中 (PID={st['pid']})\n"
+                        f"中转: {st['relay_host']} -> 127.0.0.1:{st['remote_port']}\n"
+                        f"本机 sshd: {sshd_msg}",
+                    )
+                else:
+                    ui.info(
+                        "远程协助隧道状态",
+                        f"状态: 未启动\n本机 sshd: {sshd_msg}\n"
+                        f"如需开启本机 SSH: {st['local_sshd']['start_hint']}",
+                    )
+            elif args.assist_action == "stop":
+                res = stop_remote_assist(paths, remove_temp_key=args.remove_temp_key)
+                append_log(paths, f"关闭远程协助隧道: stopped={res['stopped']}")
+                ui.info("远程协助已停止", res["message"])
         elif args.command == "apply-artwork":
             target_id = args.appid or state.extra.get("wowf_appid") or state.extra.get("bnet_appid")
             if not target_id:

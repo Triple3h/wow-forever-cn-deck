@@ -41,6 +41,12 @@ from wowdeck_cn.mirrors import (
     save_custom_mirror,
 )
 from wowdeck_cn.net import MirrorConfig
+from wowdeck_cn.remote_assist import (
+    RemoteAssistConfig,
+    get_assist_status,
+    start_remote_assist,
+    stop_remote_assist,
+)
 from wowdeck_cn.support import append_log, export_support_bundle
 from wowdeck_cn.presets import (
     GRAPHICS_PRESETS,
@@ -412,6 +418,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 ("restore", "从备份还原配置", "恢复之前备份的插件与角色界面布局"),
                 ("diagnose", "环境健康自检（LGC 排障）", "检查 Steam、GE-Proton、国服战网、_forever_、Decky 与手柄参数"),
                 ("export_support", "一键导出远程排障日志包 (.tar.gz)", "自动脱敏汇总系统、诊断、插件与日志，发给技术支持秒级定位问题"),
+                ("remote_assist", "远程协助隧道（方案三：临时反向 SSH）", "一键连回技术支持中转服务器，结束即断零残留"),
                 ("mirror", "切换 / 配置国内专属高速镜像源", "自动测速，或接入自建/会员 CDN 加速地址与鉴权 Token"),
                 ("repair", "SteamOS 更新后一键修复", "重写快捷方式、重新绑定 Proton 与恢复手柄模板"),
                 ("decky_hint", "查看 Decky Loader 安装命令", "尚未装 Decky 插件商店时可查看官方一键命令"),
@@ -581,6 +588,49 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                     f"已自动脱敏：不含战网/Steam 登录态、已隐藏 Token 与账号名。\n"
                     f"将该压缩包直接发给售后/技术支持即可快速定位问题。",
                 )
+            elif choice == "remote_assist":
+                st = get_assist_status(paths)
+                if st["active"]:
+                    if ui.confirm(
+                        "关闭远程协助隧道",
+                        f"当前存在运行中的远程协助隧道 (PID={st['pid']}，端口 {st['remote_port']})。\n是否立即断开并清理临时密钥？",
+                        default=True,
+                    ):
+                        res = stop_remote_assist(paths, remove_temp_key=True)
+                        append_log(paths, f"菜单关闭远程协助隧道: stopped={res['stopped']}")
+                        ui.info("已断开", res["message"])
+                else:
+                    relay_host = ui.prompt_text("发起临时远程协助", "请输入技术支持提供的中转服务器 IP 或域名")
+                    if relay_host:
+                        rport_str = ui.prompt_text("转发端口", "请输入本次分配的临时端口", default="10022") or "10022"
+                        mport_str = ui.prompt_text("可选：加密镜像端口", "如需经由 SSH 隧道使用高速镜像请填 18080（留空跳过）", default="") or ""
+                        temp_key = paths.config_dir / "temp_assist_key"
+                        cfg = RemoteAssistConfig(
+                            relay_host=relay_host,
+                            remote_port=int(rport_str),
+                            local_mirror_port=int(mport_str) if mport_str.isdigit() else None,
+                            identity_file=temp_key if temp_key.is_file() else None,
+                        )
+                        sshd_tip = (
+                            ""
+                            if st["local_sshd"]["sshd_active"]
+                            else f"\n\n提示：本机 sshd 尚未启动，请在 Konsole 先执行：\n{st['local_sshd']['start_hint']}"
+                        )
+                        if ui.confirm(
+                            "确认开启临时远程协助",
+                            f"将建立加密反向 SSH 隧道至 {cfg.relay_host}（仅绑定对方 127.0.0.1:{cfg.remote_port}）。\n"
+                            f"绝不要把战网或 Steam 密码发给任何人，登录步骤请自己在掌机屏上完成。"
+                            f"{sshd_tip}",
+                            default=True,
+                        ):
+                            res = start_remote_assist(paths, cfg, background=True)
+                            append_log(paths, f"菜单启动远程协助隧道: {cfg.relay_host}:{cfg.remote_port}")
+                            ui.info(
+                                "远程协助已开启",
+                                f"PID: {res['pid']}\n"
+                                f"请通知技术支持连接：\n{res['operator_hint']}\n\n"
+                                f"安装完成后再次点击本菜单即可一键断开并清理。",
+                            )
             elif choice == "mirror":
                 mirrors, _, _ = load_effective_mirrors(paths)
                 m_choices: List[MenuChoice] = [

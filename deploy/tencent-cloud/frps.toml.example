@@ -1,0 +1,6 @@
+bindPort = 7000
+auth.method = "token"
+auth.token = "请替换为与 .env 一致的随机强密码"
+allowPorts = [
+  { start = 10000, end = 10020 }
+]
