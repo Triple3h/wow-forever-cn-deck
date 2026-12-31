@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "probe_url": "https://raw.githubusercontent.com/GloriousEggroll/proton-ge-custom/master/README.md",
+  "timeout_sec": 6,
+  "mirrors": [
+    {
+      "id": "direct",
+      "name": "GitHub 直连（已开代理推荐）",
+      "github_prefix": "",
+      "api_base": "https://api.github.com"
+    },
+    {
+      "id": "ghfast",
+      "name": "国内加速源 ghfast.top",
+      "github_prefix": "https://ghfast.top/",
+      "api_base": "https://api.github.com"
+    },
+    {
+      "id": "ghproxy_net",
+      "name": "国内加速源 ghproxy.net",
+      "github_prefix": "https://ghproxy.net/",
+      "api_base": "https://api.github.com"
+    },
+    {
+      "id": "gh_llkk",
+      "name": "国内加速源 gh.llkk.cc",
+      "github_prefix": "https://gh.llkk.cc/",
+      "api_base": "https://api.github.com"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "battlenet_cn": {
+    "installer_urls": [
+      "https://www.battlenet.com.cn/download/getInstaller?os=win&installer=Battle.net-Setup-CN.exe",
+      "https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe"
+    ],
+    "region_flag": "--setregion=CN",
+    "launch_product_code": "WoWF",
+    "client_flavor_dir": "_forever_"
+  },
+  "proton_ge": {
+    "repo": "GloriousEggroll/proton-ge-custom",
+    "asset_suffix": ".tar.gz",
+    "checksum_suffix": ".sha512sum"
+  },
+  "curseforge_linux": {
+    "download_url": "https://curseforge.overwolf.com/downloads/curseforge-latest-linux.zip",
+    "homepage": "https://www.curseforge.com/download/app"
+  },
+  "decky_plugins": {
+    "wowdeck_input": {
+      "id": "wowdeck_input",
+      "name": "WoWDeck-Input（中文输入与背键语音转文字）",
+      "repo": "iCodyYang/WoWDeck-Input",
+      "source_type": "github_release",
+      "asset_pattern": "WoWDeck-Input.*\\.zip$",
+      "direct_zip_url": "",
+      "optional": false
+    },
+    "frostdeck": {
+      "id": "frostdeck",
+      "name": "FrostDeck（游戏模式管理战网与 CurseForge/GitHub 插件）",
+      "repo": "cconroy11/FrostDeck",
+      "source_type": "github_release",
+      "asset_pattern": "FrostDeck.*\\.zip$",
+      "direct_zip_url": "https://github.com/cconroy11/FrostDeck/releases/latest/download/FrostDeck.zip",
+      "optional": true
+    },
+    "wowdeck": {
+      "id": "wowdeck",
+      "name": "WoWDeck（游戏模式专精魔兽插件管理器）",
+      "repo": "sigboe/wowdeck",
+      "source_type": "github_release",
+      "asset_pattern": "WoWDeck.*\\.zip$",
+      "direct_zip_url": "https://github.com/sigboe/wowdeck/releases/latest/download/WoWDeck.zip",
+      "optional": true
+    }
+  },
+  "addons": {
+    "deck_forever_addon": {
+      "id": "deck_forever_addon",
+      "name": "DeckForeverAddon（Steam Deck 画质与帧率档位预设）",
+      "repo": "eliog/DeckForeverAddon",
+      "source_type": "github_release_or_archive",
+      "asset_pattern": ".*\\.zip$",
+      "fallback_addon_name": "DeckForeverAddon",
+      "required": true
+    },
+    "deck_ui_forever": {
+      "id": "deck_ui_forever",
+      "name": "DeckUIForever（类 FF14 紧凑手柄模块化 UI）",
+      "repo": "JonasAudren/DeckUIForever",
+      "source_type": "github_release_or_archive",
+      "asset_pattern": ".*\\.zip$",
+      "fallback_addon_name": "DeckUIForever",
+      "required": true
+    },
+    "console_port": {
+      "id": "console_port",
+      "name": "ConsolePort（经典深度手柄交互与动作条重构）",
+      "repo": "seblindfors/ConsolePort",
+      "source_type": "github_release_or_archive",
+      "asset_pattern": ".*\\.zip$",
+      "fallback_addon_name": "ConsolePort",
+      "required": true
+    },
+    "dialogue_ui": {
+      "id": "dialogue_ui",
+      "name": "Dialogue UI（大字任务对话框美化，推荐通过黑盒工坊/CurseForge同步）",
+      "source_type": "manual_hint",
+      "homepage": "https://www.curseforge.com/wow/addons/dialogueui",
+      "note": "官方包主要发布在 CurseForge / 黑盒工坊，可在桌面模式导入本地 ZIP 或使用黑盒工坊安装"
+    },
+    "opie": {
+      "id": "opie",
+      "name": "OPie（手柄径向轮盘菜单，推荐通过黑盒工坊/CurseForge同步）",
+      "source_type": "manual_hint",
+      "homepage": "https://www.townlong-yak.com/addons/opie",
+      "note": "官方包发布在 Townlong Yak / CurseForge，可下载 ZIP 后使用本工具“导入本地插件包”一键安装"
+    },
+    "dynamic_cam": {
+      "id": "dynamic_cam",
+      "name": "DynamicCam（主机式动态镜头，推荐通过黑盒工坊/CurseForge同步）",
+      "source_type": "manual_hint",
+      "homepage": "https://www.curseforge.com/wow/addons/dynamiccam",
+      "note": "官方包主要发布在 CurseForge，可下载 ZIP 后使用本工具“导入本地插件包”一键安装"
+    },
+    "deck_kit": {
+      "id": "deck_kit",
+      "name": "DeckKit（CurseForge 掌机实用工具合集：路径点/一键钓鱼/全屏聊天优化）",
+      "source_type": "manual_hint",
+      "homepage": "https://www.curseforge.com/wow/addons/deckkit",
+      "note": "可在安装 CurseForge 客户端或 FrostDeck 后直接搜索安装，与 DeckUIForever / ConsolePort 互补"
+    }
+  },
+  "profiles": {
+    "deckui_lite": {
+      "id": "deckui_lite",
+      "name": "DeckUIForever 轻量开箱套装（推荐新手）",
+      "description": "自动安装 DeckUIForever + DeckForeverAddon，紧凑类 FF14 布局，进游戏输入 /df 即可微调，几乎零配置即可开玩。",
+      "addons": ["deck_ui_forever", "deck_forever_addon"],
+      "optional_hints": ["deck_kit", "dialogue_ui"]
+    },
+    "consoleport_pro": {
+      "id": "consoleport_pro",
+      "name": "ConsolePort 经典深度手柄套装",
+      "description": "自动安装 ConsolePort + DeckForeverAddon，并提示补充 DeckKit / OPie / DynamicCam / Dialogue UI，适合深度手柄与团本玩家。",
+      "addons": ["console_port", "deck_forever_addon"],
+      "optional_hints": ["deck_kit", "opie", "dynamic_cam", "dialogue_ui"]
+    },
+    "native_clean": {
+      "id": "native_clean",
+      "name": "原生手柄纯净优化套装",
+      "description": "保留《魔兽世界：无限》官方原生手柄 UI，仅安装 DeckForeverAddon 画质预设并写入 Steam Deck 最佳 CVar 参数。",
+      "addons": ["deck_forever_addon"],
+      "optional_hints": ["deck_kit", "dialogue_ui"]
+    }
+  }
+}

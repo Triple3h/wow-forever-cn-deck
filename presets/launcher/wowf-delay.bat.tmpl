@@ -1,0 +1,13 @@
+@echo off
+set "BNET_EXE=%~1"
+set "DELAY_SEC=%~2"
+set "PRODUCT_CODE=%~3"
+
+if "%DELAY_SEC%"=="" set "DELAY_SEC=8"
+if "%PRODUCT_CODE%"=="" set "PRODUCT_CODE=WoWF"
+
+rem 等待战网完成初始化与自动登录
+ping -n %DELAY_SEC% 127.0.0.1 >nul
+
+rem 触发直进《魔兽世界：无限》国服客户端
+"%BNET_EXE%" --setregion=CN --exec="launch %PRODUCT_CODE%"

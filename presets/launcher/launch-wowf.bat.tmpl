@@ -1,0 +1,17 @@
+@echo off
+rem wow-forever-cn-deck: 国服《魔兽世界：无限》一键直进启动包装脚本
+rem 原理：先带 --setregion=CN 启动战网完成认证，同时后台延迟触发 launch WoWF
+
+set "BNET_EXE={{BNET_WIN_EXE}}"
+set "DELAY_BAT={{DELAY_WIN_BAT}}"
+
+if not exist "%BNET_EXE%" (
+    echo [ERROR] 未找到战网主程序: "%BNET_EXE%"
+    exit /b 1
+)
+
+rem 后台触发延迟拉起 WoWF，确保冷启动登录认证完成后再启动游戏
+start "" /min cmd /c ""%DELAY_BAT%" "%BNET_EXE%" {{LAUNCH_DELAY_SEC}} {{PRODUCT_CODE}}"
+
+rem 前台保持战网进程存活，便于 Steam Game Mode 跟踪焦点与 Steam Input
+"%BNET_EXE%" --setregion=CN

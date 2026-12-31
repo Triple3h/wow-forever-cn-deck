@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# wow-forever-cn-deck 一键引导脚本（仿 BitOfJoy-LGC 体验）
+# 用法（桌面模式 Konsole）：
+#   curl -fsSL https://raw.githubusercontent.com/<YOUR_USER>/wow-forever-cn-deck/main/install.sh | bash
+
+set -euo pipefail
+
+REPO_SLUG="${WOWDECK_REPO:-Triple3h/wow-forever-cn-deck}"
+BRANCH="${WOWDECK_BRANCH:-main}"
+INSTALL_DIR="${WOWDECK_INSTALL_DIR:-$HOME/.local/share/wow-forever-cn-deck}"
+DESKTOP_FILE="$HOME/Desktop/wow-forever-cn-deck.desktop"
+
+echo "============================================================"
+echo "  《魔兽世界：无限》（国服）Steam Deck 一条龙安装工具箱"
+echo "============================================================"
+
+for cmd in python3 curl tar; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "[错误] 缺少基础命令: $cmd"
+        exit 1
+    fi
+done
+
+mkdir -p "$INSTALL_DIR"
+
+# 如果当前就在本地源码目录运行，直接同步并启动，无需联网下载
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+
+if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/wowdeck-cn.py" ]]; then
+    echo "-> 检测到本地仓库，正在直接同步到 $INSTALL_DIR ..."
+    if [[ "$SCRIPT_DIR" != "$INSTALL_DIR" ]]; then
+        cp -rf "$SCRIPT_DIR/." "$INSTALL_DIR/"
+    fi
+else
+    ARCHIVE_URL="https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
+    MIRRORS=()
+    if [[ -n "${WOWDECK_MIRROR_URL:-}" ]]; then
+        CUSTOM_PREFIX="${WOWDECK_MIRROR_URL%/}/"
+        MIRRORS+=("$CUSTOM_PREFIX")
+    fi
+    MIRRORS+=(
+        ""
+        "https://ghfast.top/"
+        "https://ghproxy.net/"
+        "https://gh.llkk.cc/"
+    )
+
+    TMP_TAR="$(mktemp /tmp/wowdeck-cn-XXXXXX.tar.gz)"
+    trap 'rm -f "$TMP_TAR"' EXIT
+
+    DOWNLOADED=0
+    for prefix in "${MIRRORS[@]}"; do
+        TARGET="${prefix}${ARCHIVE_URL}"
+        echo "-> 尝试拉取工具箱: ${TARGET}"
+        CURL_ARGS=(-fL --connect-timeout 8 --max-time 60)
+        if [[ -n "$prefix" && -n "${WOWDECK_MIRROR_URL:-}" && "$prefix" == "${WOWDECK_MIRROR_URL%/}/" && -n "${WOWDECK_MIRROR_TOKEN:-}" ]]; then
+            AUTH_HEADER="${WOWDECK_MIRROR_AUTH_HEADER:-Authorization}"
+            AUTH_SCHEME="${WOWDECK_MIRROR_AUTH_SCHEME:-Bearer}"
+            if [[ -n "$AUTH_SCHEME" ]]; then
+                CURL_ARGS+=(-H "${AUTH_HEADER}: ${AUTH_SCHEME} ${WOWDECK_MIRROR_TOKEN}")
+            else
+                CURL_ARGS+=(-H "${AUTH_HEADER}: ${WOWDECK_MIRROR_TOKEN}")
+            fi
+        fi
+        if curl "${CURL_ARGS[@]}" "$TARGET" -o "$TMP_TAR"; then
+            DOWNLOADED=1
+            break
+        fi
+    done
+
+    if [[ "$DOWNLOADED" -ne 1 ]]; then
+        echo "[错误] 无法下载仓库，请检查网络或设置环境变量 WOWDECK_REPO=<你的GitHub用户名>/wow-forever-cn-deck"
+        exit 1
+    fi
+
+    echo "-> 正在解压工具箱到 $INSTALL_DIR ..."
+    rm -rf "${INSTALL_DIR:?}"/*
+    tar -xzf "$TMP_TAR" --strip-components=1 -C "$INSTALL_DIR"
+fi
+
+chmod +x "$INSTALL_DIR/wowdeck-cn.py" "$INSTALL_DIR/install.sh"
+
+# 创建 SteamOS 桌面双击启动图标
+if [[ -d "$HOME/Desktop" ]]; then
+    cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Name=魔兽世界：无限（国服）工具箱
+Comment=Steam Deck 战网、插件、布局与中文语音一键管理
+Exec=python3 "$INSTALL_DIR/wowdeck-cn.py" --ui auto
+Icon=applications-games
+Terminal=false
+Type=Application
+Categories=Game;Utility;
+EOF
+    chmod +x "$DESKTOP_FILE"
+    echo "-> 已创建桌面快捷图标: $DESKTOP_FILE"
+fi
+
+echo "-> 正在启动双模向导..."
+exec python3 "$INSTALL_DIR/wowdeck-cn.py" "$@"

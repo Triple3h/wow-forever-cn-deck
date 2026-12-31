@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "first_launch_tips": {
+    "deckui_lite": [
+      "进游戏后输入 /df 打开 DeckUIForever 配置面板，可一键开关头像/动作条/背包模块。",
+      "若画面字号偏小，可在系统设置 -> 图形中微调 UI 缩放（默认已预设为 0.85）。",
+      "背键预设：L4=Tab切目标，L5=M大地图，R4=F7(WoWDeck-Input 语音转文字)，R5=B背包。"
+    ],
+    "consoleport_pro": [
+      "首次进游戏会弹出 ConsolePort 手柄向导，设备直接选择 Steam Deck 即可自动映射按键。",
+      "在 ConsolePort 设置中可一键调整动作条缩放，避免与左下角聊天框重叠。",
+      "建议后续通过黑盒工坊或本工具本地导入补充 OPie、DynamicCam 与 Dialogue UI。"
+    ],
+    "native_clean": [
+      "已自动开启 GamePadEnable=1 及软目标交互，进游戏即可直接用摇杆与肩键游玩。",
+      "可在 ESC -> 选项 -> 编辑模式 中将角色/目标头像移至屏幕中下方方便 7 寸屏观察。"
+    ]
+  },
+  "default_account_cvars": {
+    "autoLootDefault": "1",
+    "SoftTargetInteract": "3",
+    "SoftTargetEnemy": "3",
+    "GamePadEnable": "1",
+    "cameraDistanceMaxZoomFactor": "2.6"
+  }
+}
