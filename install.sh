@@ -8,9 +8,6 @@ set -euo pipefail
 REPO_SLUG="${WOWDECK_REPO:-Triple3h/wow-forever-cn-deck}"
 BRANCH="${WOWDECK_BRANCH:-main}"
 INSTALL_DIR="${WOWDECK_INSTALL_DIR:-$HOME/.local/share/wow-forever-cn-deck}"
-DESKTOP_FILE="$HOME/Desktop/wow-forever-cn-deck.desktop"
-APP_MENU_DIR="$HOME/.local/share/applications"
-APP_MENU_FILE="$APP_MENU_DIR/wow-forever-cn-deck.desktop"
 
 echo "============================================================"
 echo "  《魔兽世界：无限》（国服）Steam Deck 一条龙安装工具箱"
@@ -51,7 +48,7 @@ else
         "https://gh.llkk.cc/"
     )
 
-    TMP_TAR="$(mktemp /tmp/wowdeck-cn-XXXXXX.tar.gz)"
+    TMP_TAR="$(mktemp "${TMPDIR:-/tmp}/wowdeck-cn-XXXXXX")"
     trap 'rm -f "$TMP_TAR"' EXIT
 
     DOWNLOADED=0
@@ -82,6 +79,9 @@ else
     echo "-> 正在解压工具箱到 $INSTALL_DIR ..."
     rm -rf "${INSTALL_DIR:?}"/*
     tar -xzf "$TMP_TAR" --strip-components=1 -C "$INSTALL_DIR"
+    # 后面用 exec 启动工具箱，成功时不会触发 EXIT 清理。
+    rm -f "$TMP_TAR"
+    trap - EXIT
 fi
 
 chmod +x "$INSTALL_DIR/wowdeck-cn.py" "$INSTALL_DIR/install.sh"
@@ -106,33 +106,8 @@ if [[ -n "${WOWDECK_MIRROR_URL:-}" ]]; then
     python3 "$INSTALL_DIR/wowdeck-cn.py" "${MIRROR_ARGS[@]}"
 fi
 
-# 创建 SteamOS 桌面与开始菜单快捷入口
-ICON_VALUE="applications-games"
-if [[ -f "$INSTALL_DIR/assets/icon.svg" ]]; then
-    ICON_VALUE="$INSTALL_DIR/assets/icon.svg"
-fi
-
-DESKTOP_CONTENT="[Desktop Entry]
-Name=魔兽世界：无限（国服）工具箱
-Comment=Steam Deck 战网、插件、布局、中文语音与一键更新管理
-Exec=python3 \"$INSTALL_DIR/wowdeck-cn.py\" --ui auto
-Path=$INSTALL_DIR
-Icon=$ICON_VALUE
-StartupWMClass=wow-forever-cn-deck
-Terminal=false
-Type=Application
-Categories=Game;Utility;"
-
-mkdir -p "$APP_MENU_DIR"
-printf '%s\n' "$DESKTOP_CONTENT" > "$APP_MENU_FILE"
-chmod +x "$APP_MENU_FILE"
-echo "-> 已创建系统开始菜单入口: $APP_MENU_FILE"
-
-if [[ -d "$HOME/Desktop" ]]; then
-    printf '%s\n' "$DESKTOP_CONTENT" > "$DESKTOP_FILE"
-    chmod +x "$DESKTOP_FILE"
-    echo "-> 已创建桌面快捷图标: $DESKTOP_FILE"
-fi
+# 与自更新共用补齐逻辑。新参数让缓存的旧程序报错退出，避免误用旧版的覆盖行为。
+WOWDECK_HOME="$HOME" python3 "$INSTALL_DIR/wowdeck-cn.py" self-update --ensure-desktop
 
 echo "-> 正在启动双模向导..."
 exec python3 "$INSTALL_DIR/wowdeck-cn.py" "$@"

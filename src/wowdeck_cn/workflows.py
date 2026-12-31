@@ -564,7 +564,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 ("export_support", "一键导出远程排障日志包 (.tar.gz)", "自动脱敏汇总系统、诊断、插件与日志，便于远程定位问题"),
                 ("remote_assist", "远程协助隧道（临时反向 SSH）", "一键连回中转服务器，结束即断零残留"),
                 ("mirror", "切换 / 配置自定义镜像源", "自动测速，或接入自建 CDN / 反代加速地址与鉴权 Token"),
-                ("self_update", "检查并一键更新工具箱本程序", "通过当前镜像源远程拉取最新版并自动刷新桌面快捷入口"),
+                ("self_update", "检查并一键更新工具箱本程序", "通过当前镜像源更新工具箱，只补齐缺失的桌面和开始菜单入口"),
                 ("repair", "SteamOS 更新后一键修复", "补齐快捷方式和封面、恢复手柄模板与桌面图标"),
                 ("decky_hint", "查看 Decky Loader 安装命令", "尚未装 Decky 插件商店时可查看官方一键命令"),
                 ("uninstall", "干净卸载工具配置", "移除快捷方式与脚本（默认安全保留游戏本体与备份）"),

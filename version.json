@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0",
+  "version": "0.4.1",
   "repo": "Triple3h/wow-forever-cn-deck",
   "branch": "main",
-  "notes": "可复用已安装的战网和《魔兽世界：无限》。新旧 Steam 入口都会自动补齐封面，已有插件和游戏设置默认保留。"
+  "notes": "工具箱改用独立窗口，不再打开浏览器，改过快捷方式的玩家请用新版 install.sh 升级以保留自定义设置。"
 }

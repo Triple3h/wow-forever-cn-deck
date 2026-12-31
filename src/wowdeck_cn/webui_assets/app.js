@@ -896,7 +896,7 @@
   });
 
   $("tileRefreshIcon").addEventListener("click", () =>
-    runAction("refresh_desktop", {}, "刷新桌面快捷图标")
+    runAction("refresh_desktop", {}, "补齐工具箱快捷入口")
   );
 
   $("tileUninstall").addEventListener("click", () => {

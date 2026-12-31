@@ -12,6 +12,7 @@ from unittest.mock import patch
 from wowdeck_cn import get_repo_root
 from wowdeck_cn.env import build_deck_paths
 from wowdeck_cn.updater import (
+    DESKTOP_FILENAME,
     RemoteVersionInfo,
     ensure_desktop_shortcuts,
     is_newer_version,
@@ -71,7 +72,58 @@ class TestUpdater(unittest.TestCase):
                 self.assertIn("assets/icon.svg", text)
                 self.assertIn("StartupWMClass=wow-forever-cn-deck", text)
 
-    def test_perform_self_update_atomic_replace_and_refreshes_shortcuts(self):
+    def test_self_update_preserves_edited_launchers_and_recreates_only_missing_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._make_paths(root)
+            install_dir = paths.home / "toolbox"
+            install_dir.mkdir()
+            desktop, menu = ensure_desktop_shortcuts(paths, install_dir)
+            for index, path in enumerate((desktop, menu)):
+                text = path.read_text(encoding="utf-8").replace("--ui auto", "--ui tui")
+                path.write_text(text + f"X-MySetting={index}\n", encoding="utf-8")
+                path.chmod(0o640)
+
+            def snapshot(path):
+                info = path.stat()
+                return path.read_bytes(), info.st_mode, info.st_ino, info.st_mtime_ns
+
+            originals = [snapshot(desktop), snapshot(menu)]
+            info = RemoteVersionInfo(version="9.9.9", repo="example/toolbox", branch="main")
+
+            def download(url, dest, **kwargs):
+                return _build_fake_release_tar(dest, info.version)
+
+            with patch("wowdeck_cn.updater.download_file", side_effect=download):
+                result = perform_self_update(paths, [], install_dir=install_dir, remote_info=info)
+                self.assertTrue(result["updated"])
+                self.assertEqual([snapshot(desktop), snapshot(menu)], originals)
+                self.assertEqual(result["shortcuts"], [])
+                menu.unlink()
+                result = perform_self_update(paths, [], install_dir=install_dir, remote_info=info, force=True)
+                self.assertEqual(result["shortcuts"], [str(menu)])
+                self.assertEqual(snapshot(desktop), originals[0])
+                self.assertIn("--ui auto", menu.read_text(encoding="utf-8"))
+                self.assertTrue(menu.stat().st_mode & stat.S_IXUSR)
+                self.assertEqual(ensure_desktop_shortcuts(paths, install_dir), [])
+
+    def test_shortcut_creation_skips_existing_and_dangling_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._make_paths(root)
+            desktop = paths.home / "Desktop" / DESKTOP_FILENAME
+            menu = paths.home / ".local/share/applications" / DESKTOP_FILENAME
+            menu.parent.mkdir(parents=True)
+            original = root / "personal.desktop"
+            original.write_bytes(b"my settings")
+            desktop.symlink_to(original)
+            menu.symlink_to(root / "unmounted.desktop")
+            self.assertEqual(ensure_desktop_shortcuts(paths), [])
+            self.assertTrue(desktop.is_symlink() and menu.is_symlink())
+            self.assertEqual(original.read_bytes(), b"my settings")
+            self.assertFalse(menu.exists())
+
+    def test_perform_self_update_atomic_replace_and_creates_missing_shortcuts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             paths = self._make_paths(root)
@@ -154,6 +206,7 @@ class TestUpdater(unittest.TestCase):
             env.update(
                 {
                     "HOME": str(home),
+                    "WOWDECK_HOME": str(home),
                     "XDG_CONFIG_HOME": str(home / ".config"),
                     "WOWDECK_INSTALL_DIR": str(install_dir),
                     "WOWDECK_MIRROR_URL": "https://mirror.example.invalid/gh/",
@@ -184,6 +237,21 @@ class TestUpdater(unittest.TestCase):
             desktop_text = desktop_file.read_text(encoding="utf-8")
             self.assertIn("assets/icon.svg", desktop_text)
             self.assertIn("StartupWMClass=wow-forever-cn-deck", desktop_text)
+
+            # 从旧版迁移时，安装脚本也必须保留用户修改过的入口。
+            menu = home / ".local/share/applications" / DESKTOP_FILENAME
+            menu.write_bytes(b"[Desktop Entry]\nName=My menu\n")
+            menu.chmod(0o600)
+            desktop_file.unlink()
+            subprocess.run(
+                ["python3", str(install_dir / "wowdeck-cn.py"), "--dry-run", "self-update", "--refresh-desktop"],
+                env=env, capture_output=True, check=True,
+            )
+            self.assertFalse(desktop_file.exists())
+            subprocess.run(proc.args, env=env, capture_output=True, check=True)
+            self.assertEqual(menu.read_bytes(), b"[Desktop Entry]\nName=My menu\n")
+            self.assertEqual(stat.S_IMODE(menu.stat().st_mode), 0o600)
+            self.assertEqual(desktop_file.read_text(encoding="utf-8"), desktop_text)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,10 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
-import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -72,7 +72,7 @@ from wowdeck_cn.workflows import (
 )
 
 
-APP_WM_CLASS = "wow-forever-cn-deck"
+WINDOW_START_TIMEOUT = 20.0
 STATIC_DIR = Path(__file__).resolve().parent / "webui_assets"
 
 PRESET_HINTS = {
@@ -431,7 +431,7 @@ ACTION_TITLES = {
     "backup": "全量备份 AddOns 与 WTF",
     "restore": "从备份还原配置",
     "repair": "SteamOS 更新后一键修复",
-    "refresh_desktop": "刷新桌面与开始菜单图标",
+    "refresh_desktop": "补齐桌面与开始菜单入口",
     "uninstall": "清理并卸载工具配置",
     "select_mirror": "切换下载镜像源",
     "set_mirror": "保存并启用自定义镜像源",
@@ -627,18 +627,19 @@ def dispatch_action(
 
     if action == "repair":
         if dry_run:
-            ui.info("一键修复预演", "将刷新桌面图标、补齐缺失的快捷方式、游戏库封面和手柄模板（预演未修改文件）。")
+            ui.info("一键修复预演", "将补齐缺失的桌面和开始菜单入口、Steam 快捷方式、游戏库封面和手柄模板（预演未修改文件）。")
             return {"summary": "一键修复预演完成"}
         repair_shortcuts(paths, state, ui)
         return {"summary": "一键修复完成"}
 
     if action == "refresh_desktop":
         if dry_run:
-            ui.info("图标刷新预演", "将同步更新 ~/Desktop 与开始菜单中的 .desktop 快捷方式（含自定义 SVG 徽记）。")
-            return {"summary": "图标刷新预演完成"}
+            ui.info("快捷入口预演", "只补齐缺失的桌面和开始菜单入口，预演未写入文件。")
+            return {"summary": "快捷入口预演完成"}
         written = ensure_desktop_shortcuts(paths)
-        ui.info("快捷入口已刷新", "\n".join(str(p) for p in written))
-        return {"summary": f"已刷新 {len(written)} 处快捷入口"}
+        summary = f"已补齐 {len(written)} 处快捷入口" if written else "已有快捷入口保持不变"
+        ui.info("快捷入口检查完成", "\n".join(str(p) for p in written) or summary)
+        return {"summary": summary}
 
     if action == "uninstall":
         remove_prefix = bool(params.get("remove_prefix"))
@@ -703,7 +704,7 @@ def dispatch_action(
 
     if action == "self_update":
         if dry_run:
-            ui.info("自更新预演", "将通过当前镜像源拉取最新归档、原子替换程序目录并刷新桌面图标（预演未修改文件）。")
+            ui.info("自更新预演", "将通过当前镜像源更新程序，只补齐缺失的桌面和开始菜单入口（预演未修改文件）。")
             return {"summary": "自更新预演完成"}
         mirrors = resolve_ordered_mirrors(paths, state, ui)
         res = perform_self_update(paths, mirrors)
@@ -773,6 +774,7 @@ class WowDeckHTTPServer(ThreadingHTTPServer):
         self.jobs = JobManager(paths, self.bus)
         self.last_heartbeat = time.monotonic()
         self.client_seen = False
+        self.ui_ready = False
         self.shutdown_requested_at: Optional[float] = None
         self._stop_event = threading.Event()
 
@@ -886,6 +888,7 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/state":
+                self.server.ui_ready = True
                 snapshot = build_state_snapshot(self.server.paths, self.server.jobs)
                 self._send_json(snapshot)
                 return
@@ -1005,112 +1008,85 @@ def create_webui_server(
     )
 
 
-def find_app_mode_browser_cmd(url: str) -> Optional[List[str]]:
-    """探测支持 Chromium Application Mode (`--app=`) 的独立窗口浏览器命令。"""
-    window_flags = [f"--app={url}", "--window-size=1220,760"]
+class WindowUnavailable(RuntimeError):
+    """系统内嵌窗口无法启动，桌面入口可改用本地向导。"""
 
+
+def launch_app_window(url: str) -> subprocess.Popen:
     if sys.platform == "darwin":
-        mac_apps = [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ]
-        for exe in mac_apps:
-            if Path(exe).is_file():
-                return [exe, *window_flags]
-        return None
+        template = Path(__file__).with_name("window.js")
+        command = ["/usr/bin/osascript", "-l", "JavaScript", "-"]
+    else:
+        # SteamOS 的 qml 一般不在 PATH 中。直接加载窗口也会验证 QtWebEngine 模块。
+        qml = (shutil.which("/usr/lib/qt6/bin/qml") or shutil.which("qml6")
+               or shutil.which("/usr/lib64/qt6/bin/qml") or shutil.which("qml"))
+        if not qml:
+            raise WindowUnavailable("找不到系统 Qt 6 QML 运行程序。")
+        template = Path(__file__).with_name("window.qml")
+        command = [qml, "-f", "/dev/stdin"]
 
-    # Linux / SteamOS：先查系统 PATH，再查 Flatpak 常见浏览器
-    linux_bins = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser")
-    for name in linux_bins:
-        exe = shutil.which(name)
-        if exe:
-            return [exe, f"--class={APP_WM_CLASS}", *window_flags]
+    # 通过匿名文件传入窗口和本次会话地址，避免在进程参数、磁盘缓存中暴露令牌。
+    try:
+        source = template.read_text(encoding="utf-8").replace('"__WOWDECK_URL__"', json.dumps(url))
+        with tempfile.TemporaryFile() as script:
+            script.write(source.encode("utf-8"))
+            script.seek(0)
+            return subprocess.Popen(command, stdin=script, env={**os.environ, "QML_DISABLE_DISK_CACHE": "1"})
+    except OSError as exc:
+        raise WindowUnavailable(f"无法启动内嵌窗口：{exc}") from exc
 
-    if shutil.which("flatpak"):
-        flatpak_ids = ("com.google.Chrome", "org.chromium.Chromium", "com.microsoft.Edge", "com.brave.Browser")
+
+def _stop_window(window: subprocess.Popen) -> None:
+    if window.poll() is None:
+        window.terminate()
         try:
-            proc = subprocess.run(
-                ["flatpak", "list", "--app", "--columns=application"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-                check=False,
-            )
-            installed = {line.strip() for line in proc.stdout.splitlines() if line.strip()}
-            for app_id in flatpak_ids:
-                if app_id in installed:
-                    return ["flatpak", "run", app_id, f"--class={APP_WM_CLASS}", *window_flags]
-        except Exception:
-            pass
-    return None
-
-
-def launch_app_window(url: str) -> str:
-    """优先以独立 App 模式窗体拉起界面，无 Chromium 家族时降级到系统默认浏览器。"""
-    cmd = find_app_mode_browser_cmd(url)
-    if cmd:
-        try:
-            subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            return "app-mode"
-        except OSError:
-            pass
-    webbrowser.open(url, new=1)
-    return "browser-fallback"
+            window.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            window.kill()
+            window.wait()
 
 
 def run_web_ui(
     paths: DeckPaths,
     *,
     port: int = 0,
-    open_browser: bool = True,
+    open_window: bool = True,
     keep_alive: bool = False,
 ) -> int:
-    """启动本地 Web 桌面启动器并运行保活看门狗直到窗口关闭或 Ctrl+C。"""
-    server = create_webui_server(paths, port=port, keep_alive=keep_alive)
-    actual_port = server.server_port
-    url = f"http://127.0.0.1:{actual_port}/?token={server.session_token}"
-
-    append_log(paths, f"启动本地 Web 桌面启动器: http://127.0.0.1:{actual_port}/")
-    print(f"[wowdeck-cn] 魔兽世界：无限（国服）军械库已启动: {url}", flush=True)
-
-    def _watchdog() -> None:
-        while not server._stop_event.is_set():
-            time.sleep(1.0)
-            if server.keep_alive:
-                continue
-            if server.jobs.status()["running"]:
-                continue
-            now = time.monotonic()
-            # 收到 pagehide sendBeacon 后给 4 秒宽限期（避免刷新页面误杀服务）
-            if server.shutdown_requested_at is not None and (now - server.shutdown_requested_at) >= 4.0:
-                if server.bus.subscriber_count() == 0:
-                    server._stop_event.set()
-                    server.shutdown()
-                    return
-            # 曾连接过且超过 15 秒无心跳且无 SSE 连接时自动退出，防僵尸进程
-            if server.client_seen and server.bus.subscriber_count() == 0 and (now - server.last_heartbeat) >= 15.0:
-                server._stop_event.set()
-                server.shutdown()
-                return
-
-    threading.Thread(target=_watchdog, daemon=True, name="wowdeck-watchdog").start()
-
-    if open_browser:
-        mode = launch_app_window(url)
-        print(f"[wowdeck-cn] 窗口拉起模式: {mode}", flush=True)
-
-    try:
-        server.serve_forever(poll_interval=0.4)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server._stop_event.set()
-        server.server_close()
-    return 0
+    """桌面模式跟随窗口进程退出。仅手动访问模式依赖页面连接和心跳。"""
+    with create_webui_server(paths, port=port, keep_alive=keep_alive) as server:
+        base = f"http://127.0.0.1:{server.server_port}/"
+        url = f"{base}?token={server.session_token}"
+        append_log(paths, f"启动本地工具箱: {base}")
+        if not open_window or keep_alive:
+            print(f"[wowdeck-cn] 本地服务地址: {url}", flush=True)
+        window = launch_app_window(url) if open_window else None
+        deadline = time.monotonic() + WINDOW_START_TIMEOUT
+        server.timeout = 0.3
+        try:
+            while True:
+                server.handle_request()
+                now = time.monotonic()
+                if server.jobs.status()["running"]:
+                    continue
+                if window is not None:
+                    code = window.poll()
+                    if code is None:
+                        if not server.ui_ready and now >= deadline:
+                            raise WindowUnavailable("内嵌窗口未能及时加载工具箱。")
+                        continue
+                    if code and not server.ui_ready:
+                        raise WindowUnavailable(f"系统网页组件启动失败（退出码 {code}）。")
+                    if not keep_alive:
+                        return 1 if code else 0
+                elif not keep_alive and server.bus.subscriber_count() == 0:
+                    if server.shutdown_requested_at is not None and now - server.shutdown_requested_at >= 4:
+                        return 0
+                    if server.client_seen and now - server.last_heartbeat >= 15:
+                        return 0
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            server._stop_event.set()
+            if window is not None:
+                _stop_window(window)

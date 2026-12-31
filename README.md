@@ -4,7 +4,7 @@
 
 > 专为 **Steam Deck（SteamOS / Bazzite）×《魔兽世界：无限》（World of Warcraft: Forever）国服** 打造的一条龙自动安装、手柄 UI 布局与维护工具箱。
 
-本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与三模中文界面（桌面模式默认弹出**魔兽世界风独立桌面启动器**，支持 macOS 本地预览，SSH / 终端自动切换中文交互菜单，亦保留 `--ui zenity` 向导）。
+工具箱使用系统自带的 Python 3、Bash 和桌面组件，无需安装第三方 Python 包，也不改动 SteamOS 只读根分区。双击桌面图标即可打开**魔兽世界风格的独立窗口**，无需安装或启动浏览器。
 
 ---
 
@@ -37,7 +37,9 @@
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/Triple3h/wow-forever-cn-deck/main/install.sh | WOWDECK_REPO=Triple3h/wow-forever-cn-deck bash
 ```
 
-运行后会自动在 **桌面** 与 **SteamOS 开始菜单** 生成 **「魔兽世界：无限（国服）工具箱」** 快捷图标；之后直接双击打开即可使用，并在主菜单里一键远程更新工具箱本身，无需再次敲安装命令。
+安装后可从 **桌面** 或 **SteamOS 开始菜单** 打开「魔兽世界：无限（国服）工具箱」。升级、重装和修复时只补齐缺失的入口，保留已有入口的名称、图标、启动参数和文件权限。要恢复某个入口的默认设置，先移走对应的 `wow-forever-cn-deck.desktop`，再点击「补齐工具箱快捷入口」。
+
+> **从 v0.3.0 或 v0.4.0 升级**时，如果改过快捷方式，请先按下方方式二运行含此修复的新版 `install.sh`，并沿用原安装目录（自定义安装时设置相同的 `WOWDECK_INSTALL_DIR`）。旧版内置更新会在替换程序后重写这两个入口。完成这次迁移后即可继续使用内置更新。
 
 ### 方式二：本地克隆直接运行
 
@@ -47,9 +49,15 @@ cd wow-forever-cn-deck
 bash install.sh
 ```
 
-> 仅需终端模式（例如通过 SSH 连上 Steam Deck 远程折腾），或显式指定桌面启动器 / Zenity 向导：
+### 窗口与兼容模式
+
+SteamOS 桌面模式下，工具箱使用系统的 Qt 6 QML 和 Qt WebEngine 显示界面。macOS 预览使用系统 WKWebView。关窗后工具箱会退出，如有安装、备份等任务正在运行，会等任务结束再退出。
+
+系统组件缺失或启动失败时，默认入口改用 Zenity 向导。没有 Zenity 时可从 Konsole 使用终端菜单。通过 SSH 启动时默认使用终端菜单。所有模式都不会自动打开浏览器。
+
+> 可在终端指定界面模式。
 > ```bash
-> python3 wowdeck-cn.py --ui web     # 魔兽世界风独立桌面启动器（SteamOS / macOS 通用）
+> python3 wowdeck-cn.py --ui web     # 只启动内嵌窗口，失败时在终端显示错误
 > python3 wowdeck-cn.py --ui tui     # 纯终端中文交互菜单
 > python3 wowdeck-cn.py --ui zenity  # 经典 GTK 弹窗向导
 > ```
@@ -58,11 +66,11 @@ bash install.sh
 
 ## 已经装过战网或魔兽世界
 
-打开工具箱时会扫描 Steam 库、常见存储卡目录、非 Steam 快捷方式及上次保存的路径。首次发现已有环境时，网页会显示选择窗口。也可以从顶部的「已有环境」或终端菜单重新选择。
+打开工具箱时会扫描 Steam 库、常见存储卡目录、非 Steam 快捷方式及上次保存的路径。首次发现已有环境时，工具箱会显示选择窗口。也可以从顶部的「已有环境」或终端菜单重新选择。
 
 | 配置方式 | 适用场景 |
 | --- | --- |
-| 复用已有环境 | 保留已有入口及其启动参数，缺什么补什么。已有战网和《无限》可直接进入网页第三步。 |
+| 复用已有环境 | 保留已有入口及其启动参数，缺什么补什么。已有战网和《无限》可直接进入向导第三步。 |
 | 仅配置手柄和插件 | 保留原启动方式，只给已有的《无限》入口补图，不创建快捷方式。跳过战网和 Decky。 |
 | 独立安装 | 单独使用 `~/Games/WoWForeverCN/isolated/pfx`，请在这个容器的虚拟 C 盘里安装游戏。重复运行会沿用该独立环境。 |
 

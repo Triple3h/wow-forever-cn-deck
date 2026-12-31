@@ -111,9 +111,7 @@ def ensure_desktop_shortcuts(
     paths: DeckPaths,
     install_dir: Optional[Path] = None,
 ) -> List[Path]:
-    """
-    在 SteamOS 桌面（~/Desktop）与系统开始菜单（~/.local/share/applications）同步创建/修复快捷入口。
-    """
+    """仅补齐缺失的桌面和开始菜单入口，返回本次新建的路径。"""
     target_dir = (install_dir or get_repo_root()).resolve()
     entry_script = target_dir / "wowdeck-cn.py"
     icon_file = target_dir / "assets" / "icon.svg"
@@ -138,11 +136,17 @@ def ensure_desktop_shortcuts(
 
     for dst in targets:
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(desktop_content, encoding="utf-8")
         try:
-            dst.chmod(0o755)
-        except OSError:
-            pass
+            # 独占创建也会跳过失效的符号链接，不会跟随链接改写用户文件。
+            stream = dst.open("x", encoding="utf-8")
+        except FileExistsError:
+            continue
+        with stream:
+            stream.write(desktop_content)
+            try:
+                os.fchmod(stream.fileno(), 0o755)
+            except OSError:
+                pass
         written.append(dst)
 
     return written
@@ -193,7 +197,7 @@ def perform_self_update(
     - 解压到临时目录并校验核心文件完整
     - 保留 .git（若用户在开发克隆目录内运行则拒绝暴力覆写 .git，提示用 git pull）
     - 原子替换应用文件，失败自动回滚，绝不触碰 ~/.config 与 ~/Games 数据
-    - 自动刷新桌面与开始菜单快捷入口
+    - 补齐缺失的桌面与开始菜单快捷入口，保留已有入口
     """
     target_dir = (install_dir or get_repo_root()).resolve()
     if (target_dir / ".git").exists() and not force:

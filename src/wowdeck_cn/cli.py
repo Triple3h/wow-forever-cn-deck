@@ -25,7 +25,7 @@ from wowdeck_cn.support import append_log, export_support_bundle
 from wowdeck_cn.updater import check_remote_version, ensure_desktop_shortcuts, is_newer_version, perform_self_update
 from wowdeck_cn.maintenance import backup_wow_data, restore_wow_backup, uninstall_toolbox
 from wowdeck_cn.ui import create_ui
-from wowdeck_cn.webui import run_web_ui
+from wowdeck_cn.webui import WindowUnavailable, run_web_ui
 from wowdeck_cn.workflows import (
     artwork_ids,
     load_effective_manifest,
@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--ui",
         choices=("auto", "web", "zenity", "tui"),
         default="auto",
-        help="交互模式：auto（桌面优先魔兽风独立 Web 窗口，SSH/终端回退 TUI）、web、zenity 或 tui",
+        help="交互模式：auto（桌面优先系统内嵌窗口，SSH/终端回退 TUI）、web、zenity 或 tui",
     )
     parser.add_argument("--web-port", type=int, default=0, help="指定本地 Web 启动器端口（默认 0 自动分配空闲端口）")
     parser.add_argument("--no-browser", action="store_true", help="启动 Web 服务但不自动弹出窗口（便于调试或手动访问）")
@@ -148,7 +148,10 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--force", action="store_true", help="强制覆盖更新（即使版本号相同或位于开发目录）")
     su.add_argument("--repo", default=None, help="自定义更新源 GitHub 仓库（默认 Triple3h/wow-forever-cn-deck）")
     su.add_argument("--branch", default=None, help="自定义分支（默认 main）")
-    su.add_argument("--refresh-desktop", action="store_true", help="仅刷新桌面与开始菜单快捷入口")
+    su.add_argument(
+        "--ensure-desktop", "--refresh-desktop", action="store_true",
+        help="只补齐缺失的桌面与开始菜单入口，保留已有文件",
+    )
 
     return parser
 
@@ -167,14 +170,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command is None and not args.dry_run and sys.platform != "darwin":
         sync_steam_artwork(paths, state, print)
 
-    # 图形桌面交互启动默认走魔兽世界风独立 Web 桌面启动器（SSH/终端自动回退 TUI）
     if args.command is None and (args.ui == "web" or (args.ui == "auto" and has_desktop_session())):
-        return run_web_ui(
-            paths,
-            port=args.web_port,
-            open_browser=not args.no_browser,
-            keep_alive=args.keep_alive,
-        )
+        try:
+            return run_web_ui(
+                paths,
+                port=args.web_port,
+                open_window=not args.no_browser,
+                keep_alive=args.keep_alive,
+            )
+        except WindowUnavailable as exc:
+            append_log(paths, str(exc), level="WARN")
+            print(f"[wowdeck-cn] {exc}", file=sys.stderr)
+            if args.ui == "web":
+                return 1
+            # 自动模式继续使用现有 Zenity / 终端向导，绝不调用外部浏览器。
 
     # 非交互子命令默认使用 TUI 输出更清晰，除非用户显式指定 --ui zenity
     effective_ui_mode = args.ui if (args.command is None or args.ui not in ("auto", "web")) else "tui"
@@ -372,9 +381,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             removed = uninstall_toolbox(mode_paths(paths, state), remove_prefix_and_game=args.remove_prefix)
             ui.info("卸载完成", "\n".join(removed) if removed else "无需清理")
         elif args.command == "self-update":
-            if args.refresh_desktop:
+            if args.ensure_desktop:
+                if args.dry_run:
+                    ui.info("快捷入口预演", "只补齐缺失的桌面和开始菜单入口，预演未写入文件。")
+                    return 0
                 written = ensure_desktop_shortcuts(paths)
-                ui.info("快捷入口已刷新", "\n".join(str(p) for p in written))
+                ui.info("快捷入口检查完成", "\n".join(str(p) for p in written) or "没有缺失的入口，已有文件保持不变。")
                 return 0
             mirrors = resolve_ordered_mirrors(paths, state, ui)
             if args.check_only:
