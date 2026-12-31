@@ -83,6 +83,11 @@ class TestWebUI(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             self.assertIn("<svg", svg)
 
+        with self._req("/assets/hero") as resp:
+            hero_bytes = resp.read()
+            self.assertEqual(resp.status, 200)
+            self.assertGreater(len(hero_bytes), 4000)
+
     def test_state_snapshot_and_dry_run_actions(self):
         with self._req("/api/state", headers={"X-WowDeck-Token": self.token}) as resp:
             data = json.loads(resp.read().decode("utf-8"))

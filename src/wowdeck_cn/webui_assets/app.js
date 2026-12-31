@@ -1,4 +1,4 @@
-/* 魔兽世界：无限（国服）掌机助手 — 小白优先向导控制器 */
+/* 魔兽世界：无限 · 国服掌机助手前端控制器 */
 
 (function () {
   "use strict";
@@ -10,10 +10,40 @@
     } catch (_) {}
   }
 
+  const PROFILE_SPECS = {
+    deckui_lite: {
+      title: "省心轻量将自动安装以下 3 项（推荐新手，开箱即玩）",
+      items: [
+        ["DeckUIForever", "类 FF14 紧凑手柄动作条、头像与背包，进游戏输 /df 可微调布局。"],
+        ["DeckForeverAddon", "Steam Deck 1280×800 专属画质与小屏 UI 缩放预设。"],
+        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
+      ],
+    },
+    consoleport_pro: {
+      title: "经典深度将自动安装以下 3 项（适合习惯自定义的老玩家）",
+      items: [
+        ["ConsolePort", "经典全功能手柄按键映射与环形动作条重构，支持按职业精细定制。"],
+        ["DeckForeverAddon", "Steam Deck 1280×800 专属画质与帧率档位预设。"],
+        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
+      ],
+    },
+    native_clean: {
+      title: "官方原生将自动配置以下 3 项（保留暴雪原版界面）",
+      items: [
+        ["暴雪原生手柄模式", "不改动技能栏与原版界面，自动开启 GamePadEnable 与软目标交互。"],
+        ["DeckForeverAddon", "仅写入 Steam Deck 1280×800 最佳画质与视野参数。"],
+        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
+      ],
+    },
+  };
+
   const app = {
     data: null,
     profile: "deckui_lite",
     preset: "balanced",
+    wowDirOverride: "",
+    activeStep: 1,
+    userPickedStep: false,
     dryRun: false,
     jobRunning: false,
   };
@@ -78,7 +108,6 @@
     return null;
   }
 
-  // 通用弹窗
   function openModal({ title, html, buttons = [] }) {
     $("modalTitle").textContent = title;
     $("modalContent").innerHTML = html;
@@ -87,9 +116,8 @@
     buttons.forEach((b) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = b.className || "wow-btn";
-      btn.style.minHeight = "40px";
-      btn.style.fontSize = "14px";
+      btn.className = b.className || "btn-secondary";
+      btn.style.height = "38px";
       btn.textContent = b.label;
       btn.addEventListener("click", () => b.onClick && b.onClick());
       foot.appendChild(btn);
@@ -109,10 +137,35 @@
     }
   });
 
-  function syncDryRunPill() {
-    const btn = $("btnDryRunPill");
-    btn.classList.toggle("dryrun-on", app.dryRun);
-    $("dryRunPillText").textContent = app.dryRun ? "模拟预览（不改文件）" : "正式模式";
+  function syncDryRunUI() {
+    $("dryRunDot").classList.toggle("warn", app.dryRun);
+    $("dryRunLabel").textContent = app.dryRun ? "模拟预览" : "正式模式";
+  }
+
+  function setActiveStep(stepNum) {
+    app.activeStep = stepNum;
+    [1, 2, 3].forEach((n) => {
+      $(`chapBtn${n}`).classList.toggle("active", n === stepNum);
+      $(`pane-step-${n}`).classList.toggle("active", n === stepNum);
+    });
+  }
+
+  function renderProfileSpec() {
+    const spec = PROFILE_SPECS[app.profile] || PROFILE_SPECS.deckui_lite;
+    $("profileDetailTitle").textContent = spec.title;
+    const list = $("profileDetailList");
+    list.innerHTML = "";
+    spec.items.forEach(([name, desc]) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="pd-name">${escapeHtml(name)}</span><span class="pd-desc">${escapeHtml(desc)}</span>`;
+      list.appendChild(li);
+    });
+    document.querySelectorAll("#profileSeg .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.profile === app.profile);
+    });
+    document.querySelectorAll("#presetSeg .seg-chip").forEach((b) => {
+      b.classList.toggle("active", b.dataset.preset === app.preset);
+    });
   }
 
   function setJobState(running, title = "", stepText = "") {
@@ -120,7 +173,7 @@
     $("jobBar").classList.toggle("active", running);
     if (title) $("jobBarTitle").textContent = title;
     if (stepText) $("jobBarStep").textContent = stepText;
-    document.querySelectorAll(".wow-btn, .dock-btn, .tool-tile").forEach((el) => {
+    document.querySelectorAll(".btn-primary, .btn-secondary, .util-link, .tool-row").forEach((el) => {
       if (el.closest("#modalBackdrop")) return;
       el.disabled = running;
     });
@@ -128,7 +181,7 @@
 
   async function runAction(action, params = {}, title = "") {
     try {
-      setJobState(true, title || action, "正在启动任务...");
+      setJobState(true, title || action, "正在准备");
       await apiPost("/api/action", {
         action,
         params,
@@ -137,7 +190,7 @@
     } catch (err) {
       setJobState(false);
       showToast(err.message, "error");
-      appendLog(`任务失败: ${err.message}`, "error");
+      appendLog(`执行失败: ${err.message}`, "error");
     }
   }
 
@@ -146,88 +199,111 @@
     app.profile = data.state.profile_id || "deckui_lite";
     app.preset = data.state.graphics_preset || "balanced";
 
-    $("headerSubtitle").textContent = `${data.platform.label} · v${data.version}`;
+    $("headerMeta").textContent = `${data.platform.label} · v${data.version}`;
+    $("pane1Prefix").textContent = `${data.paths.game_base_dir}（固定目录，系统更新不丢数据）`;
 
-    // 同步第 3 步胶囊选中态
-    document.querySelectorAll("#guideProfilePills .pick-pill").forEach((b) => {
-      b.classList.toggle("active", b.dataset.profile === app.profile);
-    });
-    document.querySelectorAll("#guidePresetPills .pick-pill").forEach((b) => {
-      b.classList.toggle("active", b.dataset.preset === app.preset);
-    });
-
-    // 智能推导当前进度，自动高亮玩家下一步该点的卡片
-    const hasProtonAndBnet = Boolean(data.detected.proton_name) && Boolean(data.detected.battlenet_exe || data.state.extra?.bnet_appid);
+    const hasStep1 = Boolean(data.detected.proton_name) && Boolean(data.detected.battlenet_exe || data.state.extra?.bnet_appid);
     const hasWow = Boolean(data.detected.wow_forever_dir);
     const hasDirect = Boolean(data.state.extra?.wowf_appid);
 
-    const c1 = $("stepCard1");
-    const c2 = $("stepCard2");
-    const c3 = $("stepCard3");
-    [c1, c2, c3].forEach((c) => c.classList.remove("is-current", "is-done"));
+    [1, 2, 3].forEach((n) => $(`chapBtn${n}`).classList.remove("is-current", "is-done"));
 
-    if (hasProtonAndBnet) {
-      c1.classList.add("is-done");
-      $("step1Badge").textContent = "已就绪";
-      $("step1Badge").className = "step-badge done";
-      $("step1Meta").textContent = `兼容层：${data.detected.proton_name || "已配置"}`;
-      $("btnStep1").textContent = "重新运行阶段一";
+    let recommendedStep = 1;
+    if (hasStep1) {
+      $("chapBtn1").classList.add("is-done");
+      $("chapStatus1").textContent = `已就绪 · ${data.detected.proton_name || "GE-Proton"}`;
+      $("pane1State").textContent = "已就绪";
+      $("pane1State").className = "pane-state ok";
+      recommendedStep = 2;
     } else {
-      c1.classList.add("is-current");
-      $("step1Badge").textContent = "现在点这里";
-      $("step1Badge").className = "step-badge current";
-      $("step1Meta").textContent = "首次安装点此开始，全程自动";
-      $("btnStep1").textContent = "一键安装战网";
+      $("chapBtn1").classList.add("is-current");
+      $("chapStatus1").textContent = "当前步骤";
+      $("pane1State").textContent = "当前步骤";
+      $("pane1State").className = "pane-state current";
     }
 
     if (hasWow) {
-      c2.classList.add("is-done");
-      $("step2Badge").textContent = "已找到游戏";
-      $("step2Badge").className = "step-badge done";
-      $("step2Meta").textContent = "已自动识别《魔兽世界：无限》客户端";
-    } else if (hasProtonAndBnet) {
-      c2.classList.add("is-current");
-      $("step2Badge").textContent = "下一步";
-      $("step2Badge").className = "step-badge current";
-      $("step2Meta").textContent = "请打开 Steam 里的国服战网下载游戏";
+      $("chapBtn2").classList.add("is-done");
+      $("chapStatus2").textContent = "已检测到客户端";
+      $("pane2State").textContent = "已检测到";
+      $("pane2State").className = "pane-state ok";
+      $("pane2Detected").textContent = `已定位目录：${data.detected.wow_forever_dir}`;
+      recommendedStep = 3;
+    } else if (hasStep1) {
+      $("chapBtn2").classList.add("is-current");
+      $("chapStatus2").textContent = "当前步骤";
+      $("pane2State").textContent = "当前步骤";
+      $("pane2State").className = "pane-state current";
     } else {
-      $("step2Badge").textContent = "等待第 1 步";
-      $("step2Badge").className = "step-badge";
+      $("chapStatus2").textContent = "等待第一步";
+      $("pane2State").textContent = "等待下载";
+      $("pane2State").className = "pane-state";
     }
 
     if (hasWow && hasDirect) {
-      c3.classList.add("is-done");
-      $("step3Badge").textContent = "已配好";
-      $("step3Badge").className = "step-badge done";
-      $("heroTitle").textContent = "一切就绪！切回游戏模式直接开玩";
-      $("heroSub").textContent = "在 Steam 库直接点「魔兽世界：无限 (国服直进)」即可进游戏，平时点下方「更新插件」即可。";
+      $("chapBtn3").classList.add("is-done");
+      $("chapStatus3").textContent = "已配好，开机直进";
+      $("pane3State").textContent = "已配置";
+      $("pane3State").className = "pane-state ok";
+      $("heroContext").textContent = "全部配置已就绪";
+      $("heroTitle").textContent = "切回游戏模式即可进入艾泽拉斯";
+      $("heroDesc").textContent = "在 Steam 游戏库直接启动“魔兽世界：无限 (国服直进)”，日常更新插件点下方按钮即可。";
+      $("btnHeroPrimary").textContent = "一键更新插件";
+      $("btnHeroPrimary").dataset.heroAction = "update";
+      $("btnHeroSecondary").textContent = "调整手柄方案";
+      $("btnHeroSecondary").dataset.heroAction = "goto3";
     } else if (hasWow) {
-      c3.classList.add("is-current");
-      $("step3Badge").textContent = "现在点这里";
-      $("step3Badge").className = "step-badge current";
-      $("heroTitle").textContent = "已检测到游戏，点击第 3 步一键配好手柄！";
-      $("heroSub").textContent = "选好你喜欢的界面和帧率（直接用默认推荐就行），点一下马上完成。";
+      $("chapBtn3").classList.add("is-current");
+      $("chapStatus3").textContent = "当前步骤";
+      $("pane3State").textContent = "当前步骤";
+      $("pane3State").className = "pane-state current";
+      $("heroContext").textContent = "已检测到游戏客户端";
+      $("heroTitle").textContent = "最后一步，配好手柄界面与中文语音";
+      $("heroDesc").textContent = "在下方选定手柄方案，点击一次即可完成插件、画质与开机直进封面。";
+      $("btnHeroPrimary").textContent = "一键配好并开玩";
+      $("btnHeroPrimary").dataset.heroAction = "step3";
+      $("btnHeroSecondary").textContent = "对比三种手柄方案";
+      $("btnHeroSecondary").dataset.heroAction = "goto3";
+    } else if (hasStep1) {
+      $("heroContext").textContent = "第一步已完成";
+      $("heroTitle").textContent = "打开国服战网下载《魔兽世界：无限》";
+      $("heroDesc").textContent = "重启 Steam 后在游戏库登录战网安装游戏，下载完成回到这里执行第三步。";
+      $("btnHeroPrimary").textContent = "重启 Steam 去下载";
+      $("btnHeroPrimary").dataset.heroAction = "step2";
+      $("btnHeroSecondary").textContent = "预览第三步手柄方案";
+      $("btnHeroSecondary").dataset.heroAction = "goto3";
     } else {
-      $("step3Badge").textContent = "等游戏下完";
-      $("step3Badge").className = "step-badge";
-      $("heroTitle").textContent = "只需 3 步，开机直接畅玩《魔兽世界：无限》";
-      $("heroSub").textContent = "不用懂任何代码，跟着亮起金边的那一步点就行。";
+      $("chapStatus3").textContent = "可选三种手柄方案";
+      $("pane3State").textContent = "待配置";
+      $("pane3State").className = "pane-state";
+      $("heroContext").textContent = "Steam Deck 国服三步直装";
+      $("heroTitle").textContent = "三步在掌机畅玩《魔兽世界：无限》";
+      $("heroDesc").textContent = "自动配置国服战网、手柄界面与中文语音，无需打开终端或输入命令。";
+      $("btnHeroPrimary").textContent = "开始第 1 步：安装国服战网";
+      $("btnHeroPrimary").dataset.heroAction = "step1";
+      $("btnHeroSecondary").textContent = "查看第 3 步手柄方案";
+      $("btnHeroSecondary").dataset.heroAction = "goto3";
     }
 
-    // 同步更多工具页摘要
+    if (!app.userPickedStep) {
+      setActiveStep(recommendedStep);
+    }
+
+    renderProfileSpec();
+
     const okCount = data.diagnostics.filter((d) => d.ok).length;
-    $("tileDiagDesc").textContent = `当前通过 ${okCount} / ${data.diagnostics.length} 项环境检查`;
+    $("tileDiagDesc").textContent = `当前通过 ${okCount} / ${data.diagnostics.length} 项环境检查。`;
     $("tileBackupDesc").textContent = data.backups.length
-      ? `已有 ${data.backups.length} 份配置快照，支持一键还原`
-      : "一键备份或恢复 AddOns 与 WTF 角色布局";
-    $("tileMirrorDesc").textContent = `当前下载源：${data.state.mirror_id || "auto"}`;
+      ? `已有 ${data.backups.length} 份配置快照，可随时一键还原。`
+      : "一键备份或恢复 AddOns 与 WTF 角色布局。";
+    $("tileMirrorDesc").textContent = `当前下载源：${data.state.mirror_id || "auto"}。`;
 
     if (data.remote_assist.active) {
       $("dockAssistText").textContent = "断开远程协助";
-      $("tileAssistDesc").textContent = `运行中（端口 ${data.remote_assist.remote_port}），点击可断开`;
+      $("tileAssistDesc").textContent = `运行中（端口 ${data.remote_assist.remote_port}），点击可断开。`;
     } else {
-      $("dockAssistText").textContent = "请求远程协助";
-      $("tileAssistDesc").textContent = "一键连回技术支持中转，结束后即断零残留";
+      $("dockAssistText").textContent = "临时远程协助";
+      $("tileAssistDesc").textContent = "建立加密反向 SSH 协助通道，结束后即断零残留。";
     }
 
     setJobState(Boolean(data.job && data.job.running), data.job ? data.job.title : "");
@@ -242,62 +318,78 @@
     }
   }
 
-  // 顶栏模式切换
-  document.querySelectorAll(".mode-tab").forEach((tab) => {
+  // 顶部导航切换
+  document.querySelectorAll(".nav-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const mode = tab.dataset.mode;
-      document.querySelectorAll(".mode-tab").forEach((t) => {
+      document.querySelectorAll(".nav-tab").forEach((t) => {
         t.classList.toggle("active", t === tab);
         t.setAttribute("aria-selected", t === tab ? "true" : "false");
       });
-      document.querySelectorAll(".mode-view").forEach((v) => {
+      document.querySelectorAll(".view").forEach((v) => {
         v.classList.toggle("active", v.id === `view-${mode}`);
       });
     });
   });
 
-  // 模拟预览切换
-  $("btnDryRunPill").addEventListener("click", () => {
-    app.dryRun = !app.dryRun;
-    syncDryRunPill();
-    showToast(app.dryRun ? "已开启模拟预览：点击任意按钮都不会修改本机文件" : "已切回正式模式", "info");
+  // 左侧三步切换
+  document.querySelectorAll(".chapter-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      app.userPickedStep = true;
+      setActiveStep(parseInt(btn.dataset.step, 10));
+    });
   });
 
-  // 日志抽屉
+  // Hero 主次按钮
+  $("btnHeroPrimary").addEventListener("click", () => {
+    const act = $("btnHeroPrimary").dataset.heroAction || "step1";
+    if (act === "step1") runAction("phase1", {}, "第一步：安装国服战网");
+    else if (act === "step2") $("btnStep2Restart").click();
+    else if (act === "step3") $("btnRunStep3").click();
+    else if (act === "update") runAction("update_addons", { profile: app.profile }, "更新插件");
+  });
+
+  $("btnHeroSecondary").addEventListener("click", () => {
+    app.userPickedStep = true;
+    setActiveStep(3);
+  });
+
+  // 模拟预览切换与日志抽屉
+  $("btnDryRunToggle").addEventListener("click", () => {
+    app.dryRun = !app.dryRun;
+    syncDryRunUI();
+    showToast(app.dryRun ? "已开启模拟预览，所有操作均不改动本机文件" : "已切回正式模式");
+  });
   $("btnOpenLogs").addEventListener("click", () => $("logSheet").classList.toggle("open"));
   $("btnJobShowLog").addEventListener("click", () => $("logSheet").classList.add("open"));
   $("btnCloseLog").addEventListener("click", () => $("logSheet").classList.remove("open"));
   $("btnClearLog").addEventListener("click", () => { $("logBody").innerHTML = ""; });
 
-  // 第 3 步胶囊选择
-  document.querySelectorAll("#guideProfilePills .pick-pill").forEach((btn) => {
+  // 手柄风格与流畅度切换
+  document.querySelectorAll("#profileSeg .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       app.profile = btn.dataset.profile;
-      document.querySelectorAll("#guideProfilePills .pick-pill").forEach((b) =>
-        b.classList.toggle("active", b === btn)
-      );
+      renderProfileSpec();
     });
   });
-  document.querySelectorAll("#guidePresetPills .pick-pill").forEach((btn) => {
+  document.querySelectorAll("#presetSeg .seg-chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       app.preset = btn.dataset.preset;
-      document.querySelectorAll("#guidePresetPills .pick-pill").forEach((b) =>
-        b.classList.toggle("active", b === btn)
-      );
+      renderProfileSpec();
     });
   });
 
-  // 核心 3 步按钮
-  $("btnStep1").addEventListener("click", () => runAction("phase1", {}, "第 1 步：一键安装国服战网"));
+  // 三步按钮事件
+  $("btnRunStep1").addEventListener("click", () => runAction("phase1", {}, "第一步：安装国服战网"));
   $("btnStep2Restart").addEventListener("click", () => {
     openModal({
       title: "重启 Steam 去下载游戏",
-      html: `<div class="m-msg">即将安全关闭 Steam。\n重新打开 Steam 后，在游戏库运行「国服战网 (Battle.net CN)」登录并安装《魔兽世界：无限》。</div>`,
+      html: `<div class="m-msg">将安全关闭 Steam。重新打开 Steam 后，在游戏库运行“国服战网 (Battle.net CN)”登录并安装《魔兽世界：无限》。</div>`,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "现在重启 Steam",
-          className: "wow-btn wow-btn-gold",
+          label: "关闭 Steam",
+          className: "btn-primary",
           onClick: () => {
             closeModal();
             runAction("restart_steam", {}, "安全关闭 Steam");
@@ -308,53 +400,56 @@
   });
   $("btnStep2Recheck").addEventListener("click", async () => {
     await refreshState();
-    showToast(app.data?.detected?.wow_forever_dir ? "太好了，已检测到游戏客户端！" : "暂未检测到游戏，下载完成后再点一次即可", "info");
+    showToast(app.data?.detected?.wow_forever_dir ? "已检测到游戏客户端，可进入第三步" : "暂未检测到游戏目录，下载完成后再试");
   });
-  $("btnStep3").addEventListener("click", () =>
+  $("btnPickWowDir").addEventListener("click", async () => {
+    const p = await pickHostPath("directory");
+    if (p) {
+      app.wowDirOverride = p;
+      showToast(`已指定目录：${p}`, "ok");
+    }
+  });
+  $("btnRunStep3").addEventListener("click", () =>
     runAction(
       "phase2",
       {
+        wow_dir: app.wowDirOverride,
         profile: app.profile,
         preset: app.preset,
         install_decky_input: true,
         decky_manager: "skip",
       },
-      "第 3 步：一键配好插件与手柄"
+      "第三步：配置手柄与插件"
     )
   );
 
-  // 底部快捷条
+  // 底部常用维护条
   $("btnQuickUpdateAddons").addEventListener("click", () =>
-    runAction("update_addons", { profile: app.profile }, "一键更新插件")
+    runAction("update_addons", { profile: app.profile, wow_dir: app.wowDirOverride }, "更新插件")
   );
-  $("btnQuickRepair").addEventListener("click", () =>
-    runAction("repair", {}, "SteamOS 更新后一键修复")
-  );
-  $("btnQuickSupport").addEventListener("click", () =>
-    runAction("export_support", {}, "导出脱敏排障包")
-  );
+  $("btnQuickRepair").addEventListener("click", () => runAction("repair", {}, "系统更新修复"));
+  $("btnQuickSupport").addEventListener("click", () => runAction("export_support", {}, "导出脱敏排障包"));
   $("btnQuickSelfUpdate").addEventListener("click", () => {
     openModal({
       title: "检查并更新掌机助手",
-      html: `<div class="m-msg">当前版本：v${escapeHtml(app.data?.version || "")}\n更新过程会自动保留你的所有配置与游戏数据。</div>`,
+      html: `<div class="m-msg">当前版本：v${escapeHtml(app.data?.version || "")}。更新过程自动保留所有配置与游戏数据。</div>`,
       buttons: [
         { label: "仅检查", onClick: () => { closeModal(); runAction("check_update", {}, "检查新版本"); } },
-        { label: "立即更新", className: "wow-btn wow-btn-gold", onClick: () => { closeModal(); runAction("self_update", {}, "更新掌机助手"); } },
+        { label: "立即更新", className: "btn-primary", onClick: () => { closeModal(); runAction("self_update", {}, "更新掌机助手"); } },
       ],
     });
   });
 
-  // 远程协助弹窗
   function showAssistModal() {
     if (app.data?.remote_assist?.active) {
       openModal({
         title: "断开远程协助隧道",
-        html: `<div class="m-msg">当前远程协助正在运行（端口 ${app.data.remote_assist.remote_port}）。\n安装完成后点击下方按钮立即断开并销毁临时密钥。</div>`,
+        html: `<div class="m-msg">当前协助通道正在运行（端口 ${app.data.remote_assist.remote_port}）。结束后请立即断开并清理临时密钥。</div>`,
         buttons: [
           { label: "取消", onClick: closeModal },
           {
-            label: "立即断开",
-            className: "wow-btn wow-btn-danger",
+            label: "断开并清理",
+            className: "btn-danger",
             onClick: () => {
               closeModal();
               runAction("remote_assist_stop", { remove_temp_key: true }, "断开远程协助");
@@ -365,21 +460,21 @@
       return;
     }
     openModal({
-      title: "请求临时远程协助",
+      title: "临时远程协助",
       html: `
-        <div class="m-field"><label>技术支持提供的中转地址（IP 或域名）</label><input class="m-input" id="mAssistHost" placeholder="例如 1.2.3.4" /></div>
-        <div class="m-field"><label>临时端口</label><input class="m-input" id="mAssistPort" type="number" value="10022" /></div>
-        <div class="m-field"><label>可选：加速镜像端口（如对方提供了就填 18080，没有留空）</label><input class="m-input" id="mAssistMirror" type="number" placeholder="留空跳过" /></div>
-        <div class="m-msg" style="font-size:12.5px;">安全提示：绝不要把战网或 Steam 密码发给任何人，扫码登录请自己在掌机屏幕上完成。</div>
+        <div class="m-field"><label>中转服务器地址</label><input class="m-input" id="mAssistHost" placeholder="技术支持提供的 IP 或域名" /></div>
+        <div class="m-field"><label>临时转发端口</label><input class="m-input" id="mAssistPort" type="number" value="10022" /></div>
+        <div class="m-field"><label>可选：加速镜像端口</label><input class="m-input" id="mAssistMirror" type="number" placeholder="如 18080，留空跳过" /></div>
+        <div class="m-msg" style="font-size:12.5px;">切勿向任何人提供战网或 Steam 密码，扫码登录请在掌机屏幕亲自完成。</div>
       `,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "开启临时协助",
-          className: "wow-btn wow-btn-arcane",
+          label: "开启协助隧道",
+          className: "btn-primary",
           onClick: () => {
             const host = $("mAssistHost").value.trim();
-            if (!host) return showToast("请先填写中转地址", "error");
+            if (!host) return showToast("请先填写中转服务器地址", "error");
             const port = parseInt($("mAssistPort").value || "10022", 10);
             const mp = $("mAssistMirror").value.trim();
             closeModal();
@@ -392,24 +487,24 @@
   $("btnQuickAssist").addEventListener("click", showAssistModal);
   $("tileAssist").addEventListener("click", showAssistModal);
 
-  // 更多工具页的各个弹窗
+  // 更多工具页弹窗绑定
   $("tileHeybox").addEventListener("click", () => {
     openModal({
-      title: "挂载黑盒工坊（含中文字体修复）",
+      title: "挂载黑盒工坊",
       html: `
         <div class="m-field">
-          <label>黑盒工坊 Windows 安装包或主程序 (.exe)（已装过可留空自动查找）</label>
+          <label>黑盒工坊安装包或主程序 (.exe)（已安装可留空自动探测）</label>
           <div class="m-row">
-            <input class="m-input" id="mHeyboxPath" placeholder="点击右侧选文件，或留空自动探测" />
-            <button class="pill-btn" id="mPickHeybox" type="button">选文件</button>
+            <input class="m-input" id="mHeyboxPath" placeholder="选择 .exe 或留空" />
+            <button class="ghost-btn" id="mPickHeybox" type="button">选文件</button>
           </div>
         </div>
       `,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "一键挂载并补齐字体",
-          className: "wow-btn wow-btn-gold",
+          label: "挂载并补齐字体",
+          className: "btn-primary",
           onClick: () => {
             const exe = $("mHeyboxPath").value.trim();
             closeModal();
@@ -435,21 +530,21 @@
         <div class="m-field">
           <label>插件压缩包 (.zip)</label>
           <div class="m-row">
-            <input class="m-input" id="mZipPath" placeholder="请选择下载好的 .zip 插件包" />
-            <button class="pill-btn" id="mPickZip" type="button">选文件</button>
+            <input class="m-input" id="mZipPath" placeholder="选择 .zip 插件包" />
+            <button class="ghost-btn" id="mPickZip" type="button">选文件</button>
           </div>
         </div>
       `,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "立即导入",
-          className: "wow-btn wow-btn-gold",
+          label: "开始导入",
+          className: "btn-primary",
           onClick: () => {
             const zp = $("mZipPath").value.trim();
             if (!zp) return showToast("请先选择 .zip 文件", "error");
             closeModal();
-            runAction("import_zip", { zip_path: zp }, "导入本地插件 ZIP");
+            runAction("import_zip", { zip_path: zp, wow_dir: app.wowDirOverride }, "导入本地插件 ZIP");
           },
         },
       ],
@@ -462,24 +557,24 @@
 
   $("tileDecky").addEventListener("click", () => {
     openModal({
-      title: "安装 Decky 掌机插件",
+      title: "Decky 掌机插件",
       html: `
         <div class="m-list">
           <div class="m-list-item">
-            <div><strong>WoWDeck-Input</strong><div style="font-size:12px;color:var(--muted);">游戏模式中文拼音打字 + 背键语音转文字</div></div>
-            <button class="pill-btn" data-d="wowdeck_input" type="button">安装</button>
+            <div><strong>WoWDeck-Input</strong><div style="font-size:12.5px;color:var(--text-muted);">中文拼音打字与背键语音转文字</div></div>
+            <button class="ghost-btn" data-d="wowdeck_input" type="button">安装</button>
           </div>
           <div class="m-list-item">
-            <div><strong>FrostDeck</strong><div style="font-size:12px;color:var(--muted);">侧边栏管理战网与 CurseForge / GitHub 插件</div></div>
-            <button class="pill-btn" data-d="frostdeck" type="button">安装</button>
+            <div><strong>FrostDeck</strong><div style="font-size:12.5px;color:var(--text-muted);">侧边栏管理战网与 CurseForge / GitHub 插件</div></div>
+            <button class="ghost-btn" data-d="frostdeck" type="button">安装</button>
           </div>
           <div class="m-list-item">
-            <div><strong>WoWDeck</strong><div style="font-size:12px;color:var(--muted);">专精魔兽插件一键更新</div></div>
-            <button class="pill-btn" data-d="wowdeck" type="button">安装</button>
+            <div><strong>WoWDeck</strong><div style="font-size:12.5px;color:var(--text-muted);">专精魔兽插件更新管理</div></div>
+            <button class="ghost-btn" data-d="wowdeck" type="button">安装</button>
           </div>
         </div>
-        <div class="m-field" style="margin-top:12px;margin-bottom:0;">
-          <label>还没装 Decky Loader？在桌面 Konsole 运行官方命令：</label>
+        <div class="m-field" style="margin-top:14px;margin-bottom:0;">
+          <label>尚未安装 Decky Loader 时，请在 Konsole 执行</label>
           <input class="m-input" readonly value="${escapeHtml(app.data?.decky_install_cmd || "")}" />
         </div>
       `,
@@ -501,23 +596,23 @@
           .map(
             (b, idx) => `
           <div class="m-list-item">
-            <div><code>${escapeHtml(b.name)}</code> <span style="color:var(--muted);font-size:12px;">(${b.size_kb} KB)</span></div>
-            <button class="pill-btn" data-restore="${idx}" type="button">还原</button>
+            <div><code>${escapeHtml(b.name)}</code> <span style="color:var(--text-muted);font-size:12px;">${b.size_kb} KB</span></div>
+            <button class="ghost-btn" data-restore="${idx}" type="button">还原</button>
           </div>`
           )
           .join("")
-      : `<div class="m-msg">暂无备份记录，点击下方「立即备份」即可保存当前插件和角色界面布局。</div>`;
+      : `<div class="m-msg">暂无备份文件。点击下方“立即备份”可保存当前插件与角色界面配置。</div>`;
     openModal({
-      title: "备份与还原游戏配置",
+      title: "备份与还原配置",
       html: `<div class="m-list">${listHtml}</div>`,
       buttons: [
         { label: "关闭", onClick: closeModal },
         {
           label: "立即备份",
-          className: "wow-btn wow-btn-gold",
+          className: "btn-primary",
           onClick: () => {
             closeModal();
-            runAction("backup", {}, "全量备份 AddOns 与 WTF");
+            runAction("backup", { wow_dir: app.wowDirOverride }, "备份 AddOns 与 WTF");
           },
         },
       ],
@@ -533,25 +628,25 @@
 
   $("tileArtwork").addEventListener("click", () => {
     openModal({
-      title: "自定义 Steam 游戏库封面",
+      title: "自定义游戏库封面",
       html: `
         <div class="m-field">
-          <label>可选：本地封面文件夹（内含 capsule / wide / hero / logo.png）</label>
+          <label>可选：本地封面文件夹</label>
           <div class="m-row">
-            <input class="m-input" id="mArtDir" placeholder="留空则使用内置锻金封面" />
-            <button class="pill-btn" id="mPickArt" type="button">选目录</button>
+            <input class="m-input" id="mArtDir" placeholder="留空则使用默认封面" />
+            <button class="ghost-btn" id="mPickArt" type="button">选目录</button>
           </div>
         </div>
         <div class="m-field">
-          <label>可选：SteamGridDB API Key（自动拉社区高清图）</label>
-          <input class="m-input" id="mArtKey" type="password" placeholder="没有直接留空即可" />
+          <label>可选：SteamGridDB API Key</label>
+          <input class="m-input" id="mArtKey" type="password" placeholder="留空跳过" />
         </div>
       `,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
           label: "写入封面",
-          className: "wow-btn wow-btn-arcane",
+          className: "btn-primary",
           onClick: () => {
             const artwork_dir = $("mArtDir").value.trim();
             const sgdb_key = $("mArtKey").value.trim();
@@ -573,19 +668,19 @@
         (d) => `
       <div class="m-list-item">
         <div>
-          <div style="font-weight:700;">${escapeHtml(d.name)}</div>
-          <div style="font-size:12px;color:var(--muted);word-break:break-all;">${escapeHtml(d.detail)}</div>
+          <div style="font-weight:500;color:var(--text-primary);">${escapeHtml(d.name)}</div>
+          <div style="font-size:12.5px;color:var(--text-muted);word-break:break-all;">${escapeHtml(d.detail)}</div>
         </div>
         <span class="${d.ok ? "m-badge-ok" : "m-badge-todo"}">${d.ok ? "就绪" : "待处理"}</span>
       </div>`
       )
       .join("");
     openModal({
-      title: "环境健康体检报告",
+      title: "环境健康体检",
       html: `<div class="m-list">${items}</div>`,
       buttons: [
         { label: "重新检测", onClick: async () => { await refreshState(); closeModal(); $("tileDiag").click(); } },
-        { label: "关闭", className: "wow-btn wow-btn-gold", onClick: closeModal },
+        { label: "关闭", className: "btn-primary", onClick: closeModal },
       ],
     });
   });
@@ -595,22 +690,22 @@
       .map(
         (v) => `
       <div class="m-list-item">
-        <div><strong>${escapeHtml(v.name)}</strong> <span style="font-size:12px;color:var(--muted);">(${escapeHtml(v.category)})</span></div>
-        <code style="color:var(--arcane-hi);">${escapeHtml(v.version)}</code>
+        <div><strong style="color:var(--text-primary);">${escapeHtml(v.name)}</strong> <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(v.category)}</span></div>
+        <code style="color:var(--accent);font-family:var(--font-mono);">${escapeHtml(v.version)}</code>
       </div>`
       )
       .join("");
     openModal({
-      title: `内置固化版本（${app.data?.versions?.pinned_at || ""}）`,
+      title: `固化版本清单（${app.data?.versions?.pinned_at || ""}）`,
       html: `<div class="m-list">${rows}</div>`,
-      buttons: [{ label: "关闭", className: "wow-btn wow-btn-gold", onClick: closeModal }],
+      buttons: [{ label: "关闭", className: "btn-primary", onClick: closeModal }],
     });
   });
 
   $("tileMirror").addEventListener("click", () => {
     const mirrors = app.data?.mirrors || [];
     const cur = app.data?.state?.mirror_id || "auto";
-    const opts = [`<option value="auto" ${cur === "auto" ? "selected" : ""}>auto — 自动测速择优（推荐）</option>`]
+    const opts = [`<option value="auto" ${cur === "auto" ? "selected" : ""}>auto · 自动测速择优</option>`]
       .concat(
         mirrors.map(
           (m) => `<option value="${escapeHtml(m.id)}" ${cur === m.id ? "selected" : ""}>${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`
@@ -618,28 +713,28 @@
       )
       .join("");
     openModal({
-      title: "切换或配置国内加速源",
+      title: "下载加速源设置",
       html: `
         <div class="m-field">
-          <label>选择已内置或已保存的下载源</label>
+          <label>选择已保存的下载源</label>
           <div class="m-row">
             <select class="m-select" id="mMirrorSel">${opts}</select>
-            <button class="pill-btn" id="mApplyMirror" type="button">切换</button>
+            <button class="ghost-btn" id="mApplyMirror" type="button">切换</button>
           </div>
         </div>
-        <hr style="border:none;border-top:1px solid var(--gold-line);margin:14px 0;" />
-        <div class="m-field"><label>新增自定义加速源地址（可选）</label><input class="m-input" id="mCustomUrl" placeholder="http://你的加速地址:18080/gh/" /></div>
-        <div class="m-field"><label>鉴权 Token（无则留空）</label><input class="m-input" id="mCustomToken" type="password" placeholder="可选" /></div>
-        <div class="m-field"><label>远程扩展清单 URL（无则留空）</label><input class="m-input" id="mCustomManifest" placeholder="可选" /></div>
+        <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0;" />
+        <div class="m-field"><label>新增自定义加速源前缀</label><input class="m-input" id="mCustomUrl" placeholder="http://你的加速地址:18080/gh/" /></div>
+        <div class="m-field"><label>鉴权 Token（可选）</label><input class="m-input" id="mCustomToken" type="password" placeholder="无则留空" /></div>
+        <div class="m-field"><label>远程扩展清单 URL（可选）</label><input class="m-input" id="mCustomManifest" placeholder="无则留空" /></div>
       `,
       buttons: [
         { label: "移除自建源", onClick: () => { closeModal(); runAction("remove_mirror", { mirror_id: "custom" }, "移除自建源"); } },
         {
           label: "保存自建源",
-          className: "wow-btn wow-btn-gold",
+          className: "btn-primary",
           onClick: () => {
             const url = $("mCustomUrl").value.trim();
-            if (!url) return showToast("请填写自定义加速源地址", "error");
+            if (!url) return showToast("请填写自定义加速源前缀", "error");
             closeModal();
             runAction(
               "set_mirror",
@@ -668,19 +763,19 @@
 
   $("tileUninstall").addEventListener("click", () => {
     openModal({
-      title: "确认卸载工具箱配置",
+      title: "清理与卸载工具配置",
       html: `
-        <div class="m-msg">默认仅移除本工具创建的快捷方式、手柄模板和下载缓存，绝不删除你的游戏本体与备份。</div>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--crimson);cursor:pointer;">
+        <div class="m-msg">默认仅移除本工具创建的快捷方式、手柄模板和下载缓存，保留游戏本体与备份。</div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:#e69d99;cursor:pointer;">
           <input type="checkbox" id="mRemovePrefix" />
-          <span>高危：同时删除整个 Proton 容器及其中游戏文件</span>
+          <span>同时删除整个 Proton 容器及其中游戏本体</span>
         </label>
       `,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
-          label: "确认卸载",
-          className: "wow-btn wow-btn-danger",
+          label: "确认清理",
+          className: "btn-danger",
           onClick: () => {
             const remove_prefix = $("mRemovePrefix").checked;
             closeModal();
@@ -691,38 +786,36 @@
     });
   });
 
-  // SSE 实时日志流
+  // SSE 实时日志通道
   function connectSSE() {
     const es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
-    es.onopen = () => { $("sseTag").textContent = "实时已连接"; };
+    es.onopen = () => { $("sseTag").textContent = "已连接"; };
     es.onerror = () => { $("sseTag").textContent = "重连中"; };
     es.addEventListener("log", (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         appendLog(msg.text || "", msg.level || "info");
-        if (app.jobRunning && msg.text) {
-          $("jobBarStep").textContent = msg.text;
-        }
+        if (app.jobRunning && msg.text) $("jobBarStep").textContent = msg.text;
       } catch (_) {}
     });
     es.addEventListener("job_start", (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        setJobState(true, msg.title || msg.action, "正在准备...");
-        appendLog(`═══ 开始：${msg.title || msg.action} ═══`, "step");
+        setJobState(true, msg.title || msg.action, "正在准备");
+        appendLog(`开始：${msg.title || msg.action}`, "step");
       } catch (_) {}
     });
     es.addEventListener("job_done", (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         setJobState(false);
-        appendLog(`✔ 完成：${msg.title || msg.action}`, "ok");
+        appendLog(`完成：${msg.title || msg.action}`, "ok");
         showToast(msg.summary || "已完成", "ok");
         if (msg.modal_message) {
           openModal({
             title: msg.modal_title || "完成",
             html: `<div class="m-msg">${escapeHtml(msg.modal_message)}</div>`,
-            buttons: [{ label: "好的", className: "wow-btn wow-btn-gold", onClick: closeModal }],
+            buttons: [{ label: "知道了", className: "btn-primary", onClick: closeModal }],
           });
         }
         refreshState();
@@ -732,14 +825,13 @@
       try {
         const msg = JSON.parse(ev.data);
         setJobState(false);
-        appendLog(`✖ 失败：${msg.error || "未知错误"}`, "error");
+        appendLog(`失败：${msg.error || "未知错误"}`, "error");
         showToast(msg.error || "执行失败", "error");
         refreshState();
       } catch (_) {}
     });
   }
 
-  // 保活心跳与关窗自动退出信标
   setInterval(() => { apiPost("/api/heartbeat", {}).catch(() => {}); }, 5000);
   window.addEventListener("pagehide", () => {
     if (navigator.sendBeacon) {
@@ -747,17 +839,16 @@
     }
   });
 
-  // 启动初始化
   (async function init() {
     connectSSE();
     await refreshState();
     if (app.data?.platform?.default_dry_run) {
       app.dryRun = true;
-      syncDryRunPill();
-      appendLog("Mac 模拟预览模式已就绪，点击任意按钮可安全体验全部流程。", "warn");
+      syncDryRunUI();
+      appendLog("当前为 macOS 模拟预览模式，点击任意按钮均不会改动本机文件。", "warn");
     } else {
-      syncDryRunPill();
-      appendLog("魔兽世界：无限（国服）掌机助手已就绪。", "ok");
+      syncDryRunUI();
+      appendLog("国服掌机助手已就绪。", "ok");
     }
   })();
 })();

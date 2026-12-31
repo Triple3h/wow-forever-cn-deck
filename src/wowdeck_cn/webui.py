@@ -865,6 +865,19 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                     return
                 self._send_json({"error": "icon not found"}, HTTPStatus.NOT_FOUND)
                 return
+            if path == "/assets/hero":
+                assets_dir = get_repo_root() / "assets"
+                for fname, mime in (
+                    ("hero-azeroth.webp", "image/webp"),
+                    ("hero-azeroth.jpg", "image/jpeg"),
+                    ("hero-azeroth.png", "image/png"),
+                ):
+                    hero_path = assets_dir / fname
+                    if hero_path.is_file():
+                        self._send_bytes(hero_path.read_bytes(), mime, cache="public, max-age=3600")
+                        return
+                self._send_json({"error": "hero artwork not found"}, HTTPStatus.NOT_FOUND)
+                return
 
             # 主页与所有 API 强制校验会话 Token
             if not self._check_token(query):

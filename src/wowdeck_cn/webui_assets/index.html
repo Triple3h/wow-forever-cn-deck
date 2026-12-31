@@ -1,263 +1,355 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-Hans">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>魔兽世界：无限（国服）掌机助手</title>
+  <title>魔兽世界：无限 · 国服掌机助手</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <div class="launcher-shell">
-    <!-- 顶部简洁锻金导航条 -->
-    <header class="top-header">
-      <div class="brand-lockup">
-        <img class="brand-icon" src="/assets/icon.svg" alt="徽记" />
-        <div>
-          <div class="brand-name">魔兽世界：无限 <span class="brand-cn">国服掌机助手</span></div>
-          <div class="brand-ver" id="headerSubtitle">Steam Deck 开机即玩 · v0.3.0</div>
+  <div class="app">
+    <!-- 顶部安静导航条 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <img class="brand-mark" src="/assets/icon.svg" alt="魔兽世界无限徽记" width="28" height="28" />
+          <span class="brand-title">魔兽世界：无限</span>
+          <span class="brand-sep" aria-hidden="true"></span>
+          <span class="brand-sub" id="headerMeta">国服掌机助手</span>
         </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="主视图">
+          <button class="nav-tab active" data-mode="guide" role="tab" aria-selected="true" type="button">安装向导</button>
+          <button class="nav-tab" data-mode="toolbox" role="tab" aria-selected="false" type="button">更多工具</button>
+        </nav>
       </div>
 
-      <nav class="mode-tabs" role="tablist" aria-label="视图切换">
-        <button class="mode-tab active" data-mode="guide" role="tab" aria-selected="true" type="button">
-          一键开玩
+      <div class="topbar-right">
+        <button class="ghost-btn" id="btnDryRunToggle" type="button" title="切换安全模拟模式">
+          <span class="status-dot" id="dryRunDot"></span>
+          <span id="dryRunLabel">正式模式</span>
         </button>
-        <button class="mode-tab" data-mode="toolbox" role="tab" aria-selected="false" type="button">
-          更多工具
-        </button>
-      </nav>
-
-      <div class="header-right">
-        <button class="pill-btn" id="btnDryRunPill" type="button" title="点击切换安全模拟体验模式">
-          <span class="pill-dot"></span>
-          <span id="dryRunPillText">正式模式</span>
-        </button>
-        <button class="pill-btn" id="btnOpenLogs" type="button">运行日志</button>
+        <button class="ghost-btn" id="btnOpenLogs" type="button">运行日志</button>
       </div>
     </header>
 
-    <!-- 主内容舞台 -->
-    <main class="main-stage">
-      <!-- 模式一：小白 3 步一键开玩向导 -->
-      <section class="mode-view active" id="view-guide">
-        <div class="quest-hero">
-          <div class="quest-kicker" id="heroKicker">STEAM DECK 艾泽拉斯启程指南</div>
-          <h1 class="quest-title" id="heroTitle">只需 3 步，开机直接畅玩《魔兽世界：无限》</h1>
-          <p class="quest-sub" id="heroSub">不用懂任何代码，跟着亮起金边的那一步点就行。</p>
-        </div>
+    <!-- 主内容滚动区 -->
+    <main class="viewport">
+      <!-- 视图一：安装向导（电影感满幅主视觉 + 非对称三步任务台） -->
+      <section class="view active" id="view-guide">
+        <div class="hero">
+          <img
+            class="hero-art"
+            src="/assets/hero"
+            alt="艾泽拉斯暮色要塞石门与暖金火盆"
+            decoding="async"
+            fetchpriority="high"
+          />
+          <div class="hero-scrim" aria-hidden="true"></div>
 
-        <!-- 3 步主线卡片 -->
-        <div class="steps-grid">
-          <!-- 第 1 步 -->
-          <article class="step-card" id="stepCard1">
-            <div class="step-head">
-              <span class="step-num">1</span>
-              <span class="step-badge" id="step1Badge">待开始</span>
-            </div>
-            <h2 class="step-title">一键装国服战网</h2>
-            <p class="step-desc">
-              自动配好运行环境和手柄模板，并把「国服战网」放进 Steam 游戏库。
-            </p>
-            <div class="step-meta" id="step1Meta">预计耗时 1~3 分钟</div>
-            <div class="step-footer">
-              <button class="wow-btn wow-btn-gold btn-block" id="btnStep1" type="button">
-                一键安装战网
-              </button>
-            </div>
-          </article>
-
-          <!-- 第 2 步 -->
-          <article class="step-card" id="stepCard2">
-            <div class="step-head">
-              <span class="step-num">2</span>
-              <span class="step-badge" id="step2Badge">等待下载</span>
-            </div>
-            <h2 class="step-title">登录战网下游戏</h2>
-            <p class="step-desc">
-              重启 Steam 后打开库里的「国服战网」扫码登录，选中《魔兽世界：无限》点击安装。
-            </p>
-            <div class="step-meta" id="step2Meta">游戏下完后，回到这里点第 3 步</div>
-            <div class="step-footer step-footer-stack">
-              <button class="wow-btn btn-block" id="btnStep2Restart" type="button">
-                重启 Steam 去下载
-              </button>
-              <button class="link-btn" id="btnStep2Recheck" type="button">
-                已经下好了？点我刷新检测
-              </button>
-            </div>
-          </article>
-
-          <!-- 第 3 步 -->
-          <article class="step-card" id="stepCard3">
-            <div class="step-head">
-              <span class="step-num">3</span>
-              <span class="step-badge" id="step3Badge">未配置</span>
-            </div>
-            <h2 class="step-title">一键配插件与手柄</h2>
-            <p class="step-desc">
-              自动装好手柄界面、中文语音输入、画质优化和「开机直进」封面。
-            </p>
-
-            <!-- 小白友好的可视化二选一预设 -->
-            <div class="quick-picks">
-              <div class="pick-group">
-                <span class="pick-label">手柄风格</span>
-                <div class="pick-pills" id="guideProfilePills">
-                  <button class="pick-pill active" data-profile="deckui_lite" type="button">省心轻量</button>
-                  <button class="pick-pill" data-profile="consoleport_pro" type="button">经典深度</button>
-                  <button class="pick-pill" data-profile="native_clean" type="button">官方原生</button>
-                </div>
-              </div>
-              <div class="pick-group">
-                <span class="pick-label">流畅度</span>
-                <div class="pick-pills" id="guidePresetPills">
-                  <button class="pick-pill active" data-preset="balanced" type="button">45帧均衡</button>
-                  <button class="pick-pill" data-preset="battery" type="button">30帧省电</button>
-                  <button class="pick-pill" data-preset="performance" type="button">60帧流畅</button>
-                </div>
+          <div class="hero-inner">
+            <div class="hero-copy">
+              <div class="hero-context" id="heroContext">Steam Deck 国服三步直装</div>
+              <h1 class="hero-title" id="heroTitle">三步在掌机畅玩《魔兽世界：无限》</h1>
+              <p class="hero-desc" id="heroDesc">自动配置国服战网、手柄界面与中文语音，无需打开终端或输入命令。</p>
+              <div class="hero-actions">
+                <button class="btn-primary" id="btnHeroPrimary" type="button">开始第 1 步：安装国服战网</button>
+                <button class="btn-secondary" id="btnHeroSecondary" type="button">查看第 3 步手柄方案</button>
               </div>
             </div>
-
-            <div class="step-footer">
-              <button class="wow-btn wow-btn-arcane btn-block" id="btnStep3" type="button">
-                一键配好并开玩
-              </button>
-            </div>
-          </article>
+          </div>
         </div>
 
-        <!-- 底部常用快捷条 -->
-        <div class="quick-dock">
-          <button class="dock-btn" id="btnQuickUpdateAddons" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-            <span>更新插件</span>
-          </button>
-          <button class="dock-btn" id="btnQuickRepair" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-            <span>系统更新修复</span>
-          </button>
-          <button class="dock-btn" id="btnQuickSupport" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>
-            <span>导出排障包</span>
-          </button>
-          <button class="dock-btn" id="btnQuickAssist" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span id="dockAssistText">请求远程协助</span>
-          </button>
-          <button class="dock-btn" id="btnQuickSelfUpdate" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
-            <span>检查助手更新</span>
-          </button>
+        <!-- 非对称三步任务工作台 -->
+        <div class="workbench-wrap">
+          <div class="workbench">
+            <!-- 左侧：古铜罗马数字章节轨（Signature） -->
+            <aside class="chapter-rail" aria-label="安装步骤">
+              <div class="chapter-line" aria-hidden="true"></div>
+
+              <button class="chapter-item active" data-step="1" id="chapBtn1" type="button">
+                <span class="chapter-num">I</span>
+                <span class="chapter-body">
+                  <span class="chapter-name">安装国服战网</span>
+                  <span class="chapter-status" id="chapStatus1">当前步骤</span>
+                </span>
+              </button>
+
+              <button class="chapter-item" data-step="2" id="chapBtn2" type="button">
+                <span class="chapter-num">II</span>
+                <span class="chapter-body">
+                  <span class="chapter-name">登录并下载游戏</span>
+                  <span class="chapter-status" id="chapStatus2">等待上一步</span>
+                </span>
+              </button>
+
+              <button class="chapter-item" data-step="3" id="chapBtn3" type="button">
+                <span class="chapter-num">III</span>
+                <span class="chapter-body">
+                  <span class="chapter-name">配置手柄与插件</span>
+                  <span class="chapter-status" id="chapStatus3">可选方案并一键配置</span>
+                </span>
+              </button>
+            </aside>
+
+            <!-- 右侧：当前选中步骤的聚焦操作区 -->
+            <div class="stage-card">
+              <!-- 步骤 I -->
+              <div class="step-pane active" id="pane-step-1">
+                <div class="pane-head">
+                  <div>
+                    <div class="pane-kicker">第一步 · 准备环境</div>
+                    <h2 class="pane-title">一键安装国服战网与运行环境</h2>
+                  </div>
+                  <span class="pane-state" id="pane1State">待执行</span>
+                </div>
+                <p class="pane-desc">
+                  点击后会自动下载固化版兼容层、配置独立容器目录，并将“国服战网”添加到你的 Steam 游戏库。整个过程全自动，预计需要 1 到 3 分钟。
+                </p>
+                <ul class="manifest-list">
+                  <li>
+                    <span class="m-key">兼容层</span>
+                    <span class="m-val">GE-Proton11-20（已锁定稳定版）</span>
+                  </li>
+                  <li>
+                    <span class="m-key">启动配置</span>
+                    <span class="m-val">自动注入国服区域参数，并安装 Steam Deck 手柄模板</span>
+                  </li>
+                  <li>
+                    <span class="m-key">游戏目录</span>
+                    <span class="m-val" id="pane1Prefix">~/Games/WoWForeverCN（固定目录，换版本不丢数据）</span>
+                  </li>
+                </ul>
+                <div class="pane-foot">
+                  <button class="btn-primary" id="btnRunStep1" type="button">一键安装国服战网</button>
+                </div>
+              </div>
+
+              <!-- 步骤 II -->
+              <div class="step-pane" id="pane-step-2">
+                <div class="pane-head">
+                  <div>
+                    <div class="pane-kicker">第二步 · 下载客户端</div>
+                    <h2 class="pane-title">在国服战网登录并安装游戏</h2>
+                  </div>
+                  <span class="pane-state" id="pane2State">等待下载</span>
+                </div>
+                <p class="pane-desc">
+                  由于暴雪账号需要你亲自扫码登录，这一步请在 Steam 里打开刚装好的战网完成游戏下载。
+                </p>
+                <ul class="manifest-list">
+                  <li>
+                    <span class="m-key">1. 重启 Steam</span>
+                    <span class="m-val">点击下方按钮关闭 Steam，重新打开后即可在库里看到“国服战网”。</span>
+                  </li>
+                  <li>
+                    <span class="m-key">2. 安装游戏</span>
+                    <span class="m-val">登录国服账号，选中《魔兽世界：无限》并按默认路径完成安装。</span>
+                  </li>
+                  <li>
+                    <span class="m-key">3. 回到助手</span>
+                    <span class="m-val" id="pane2Detected">下载完成后点“重新检测”，或直接进入第三步一键配好手柄。</span>
+                  </li>
+                </ul>
+                <div class="pane-foot">
+                  <button class="btn-primary" id="btnStep2Restart" type="button">重启 Steam 去下载</button>
+                  <button class="btn-secondary" id="btnStep2Recheck" type="button">我已下好，重新检测</button>
+                </div>
+              </div>
+
+              <!-- 步骤 III -->
+              <div class="step-pane" id="pane-step-3">
+                <div class="pane-head">
+                  <div>
+                    <div class="pane-kicker">第三步 · 开机即玩</div>
+                    <h2 class="pane-title">选择手柄风格并一键配置</h2>
+                  </div>
+                  <span class="pane-state" id="pane3State">未配置</span>
+                </div>
+
+                <!-- 手柄风格选择 + 明确安装清单说明 -->
+                <div class="selector-block">
+                  <div class="selector-label">手柄风格</div>
+                  <div class="seg-group" id="profileSeg" role="radiogroup" aria-label="选择手柄风格">
+                    <button class="seg-btn active" data-profile="deckui_lite" type="button">
+                      <span class="seg-title">省心轻量</span>
+                      <span class="seg-tag">推荐新手</span>
+                    </button>
+                    <button class="seg-btn" data-profile="consoleport_pro" type="button">
+                      <span class="seg-title">经典深度</span>
+                      <span class="seg-tag">老玩家</span>
+                    </button>
+                    <button class="seg-btn" data-profile="native_clean" type="button">
+                      <span class="seg-title">官方原生</span>
+                      <span class="seg-tag">最纯净</span>
+                    </button>
+                  </div>
+
+                  <!-- 动态说明：清晰列出该风格具体装了哪些插件 -->
+                  <div class="profile-detail" id="profileDetailBox">
+                    <div class="profile-detail-head" id="profileDetailTitle">省心轻量将自动安装以下内容</div>
+                    <ul class="profile-detail-list" id="profileDetailList"></ul>
+                  </div>
+                </div>
+
+                <!-- 流畅度档位 -->
+                <div class="selector-row">
+                  <div class="selector-label" style="margin-bottom:0;">画面流畅度</div>
+                  <div class="seg-inline" id="presetSeg" role="radiogroup" aria-label="选择画面流畅度">
+                    <button class="seg-chip active" data-preset="balanced" type="button">45 帧均衡</button>
+                    <button class="seg-chip" data-preset="battery" type="button">30 帧省电</button>
+                    <button class="seg-chip" data-preset="performance" type="button">60 帧流畅</button>
+                  </div>
+                </div>
+
+                <div class="pane-foot">
+                  <button class="btn-primary" id="btnRunStep3" type="button">一键配好并生成直进图标</button>
+                  <button class="btn-secondary" id="btnPickWowDir" type="button">手动指定游戏目录</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部安静的常用维护条 -->
+          <div class="utility-strip">
+            <button class="util-link" id="btnQuickUpdateAddons" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              <span>更新插件</span>
+            </button>
+            <button class="util-link" id="btnQuickRepair" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span>系统更新修复</span>
+            </button>
+            <button class="util-link" id="btnQuickSupport" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+              <span>导出排障包</span>
+            </button>
+            <button class="util-link" id="btnQuickAssist" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span id="dockAssistText">临时远程协助</span>
+            </button>
+            <button class="util-link" id="btnQuickSelfUpdate" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+              <span>检查助手更新</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <!-- 模式二：更多工具（进阶功能卡片网格，按需弹窗，页面保持整洁） -->
-      <section class="mode-view" id="view-toolbox">
-        <div class="toolbox-section">
-          <h2 class="toolbox-heading">插件与画质扩展</h2>
-          <div class="tool-grid">
-            <button class="tool-tile" id="tileHeybox" type="button">
-              <div class="tool-tile-title">安装黑盒工坊</div>
-              <div class="tool-tile-desc">复用同容器直接识别游戏，自动补齐中文字体防方块</div>
-            </button>
-            <button class="tool-tile" id="tileCurseforge" type="button">
-              <div class="tool-tile-title">安装 CurseForge 客户端</div>
-              <div class="tool-tile-desc">下载官方 Linux 版，安装 DeckKit / OPie 等国外组合</div>
-            </button>
-            <button class="tool-tile" id="tileImportZip" type="button">
-              <div class="tool-tile-title">导入本地插件 ZIP</div>
-              <div class="tool-tile-desc">把下载好的插件压缩包自动解压到 _forever_ 目录</div>
-            </button>
-            <button class="tool-tile" id="tileDecky" type="button">
-              <div class="tool-tile-title">掌机 Decky 插件</div>
-              <div class="tool-tile-desc">单独安装中文语音输入、FrostDeck 或 WoWDeck</div>
-            </button>
+      <!-- 视图二：更多工具（安静克制的分组网格） -->
+      <section class="view" id="view-toolbox">
+        <div class="toolbox-wrap">
+          <div class="toolbox-head">
+            <h1 class="toolbox-title">更多工具与维护</h1>
+            <p class="toolbox-sub">日常游玩只需要“安装向导”。以下工具供需要黑盒工坊、导入插件、备份或配置国内专属加速源时使用。</p>
           </div>
-        </div>
 
-        <div class="toolbox-section">
-          <h2 class="toolbox-heading">外观、备份与修复</h2>
-          <div class="tool-grid">
-            <button class="tool-tile" id="tileBackup" type="button">
-              <div class="tool-tile-title">备份与还原配置</div>
-              <div class="tool-tile-desc" id="tileBackupDesc">一键备份或恢复 AddOns 与 WTF 角色布局</div>
-            </button>
-            <button class="tool-tile" id="tileArtwork" type="button">
-              <div class="tool-tile-title">自定义游戏库封面</div>
-              <div class="tool-tile-desc">导入本地图片、SteamGridDB 社区图或恢复锻金封面</div>
-            </button>
-            <button class="tool-tile" id="tileDiag" type="button">
-              <div class="tool-tile-title">环境健康体检</div>
-              <div class="tool-tile-desc" id="tileDiagDesc">查看 Steam、战网、游戏目录与插件的逐项状态</div>
-            </button>
-            <button class="tool-tile" id="tileVersions" type="button">
-              <div class="tool-tile-title">内置固化版本清单</div>
-              <div class="tool-tile-desc">查看当前锁定的 GE-Proton 与各插件稳定版本号</div>
-            </button>
+          <div class="tool-group">
+            <h2 class="tool-group-title">插件与客户端扩展</h2>
+            <div class="tool-grid">
+              <button class="tool-row" id="tileHeybox" type="button">
+                <span class="tool-name">安装黑盒工坊</span>
+                <span class="tool-desc">复用同一容器直接识别游戏目录，自动补齐中文字体。</span>
+              </button>
+              <button class="tool-row" id="tileCurseforge" type="button">
+                <span class="tool-name">安装 CurseForge 客户端</span>
+                <span class="tool-desc">下载官方 Linux 版，安装 DeckKit 或 OPie 等扩展插件。</span>
+              </button>
+              <button class="tool-row" id="tileImportZip" type="button">
+                <span class="tool-name">导入本地插件压缩包</span>
+                <span class="tool-desc">自动识别 ZIP 中的插件目录并解压到游戏客户端。</span>
+              </button>
+              <button class="tool-row" id="tileDecky" type="button">
+                <span class="tool-name">Decky 掌机插件</span>
+                <span class="tool-desc">单独安装中文语音输入、FrostDeck 或 WoWDeck。</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div class="toolbox-section">
-          <h2 class="toolbox-heading">加速源、远程协助与清理</h2>
-          <div class="tool-grid">
-            <button class="tool-tile" id="tileMirror" type="button">
-              <div class="tool-tile-title">切换 / 配置国内加速源</div>
-              <div class="tool-tile-desc" id="tileMirrorDesc">当前源：auto（自动测速择优）</div>
-            </button>
-            <button class="tool-tile" id="tileAssist" type="button">
-              <div class="tool-tile-title">临时远程协助隧道</div>
-              <div class="tool-tile-desc" id="tileAssistDesc">一键连回技术支持中转，结束后即断零残留</div>
-            </button>
-            <button class="tool-tile" id="tileRefreshIcon" type="button">
-              <div class="tool-tile-title">修复桌面快捷图标</div>
-              <div class="tool-tile-desc">重新写入 SteamOS 桌面与开始菜单入口</div>
-            </button>
-            <button class="tool-tile tool-tile-danger" id="tileUninstall" type="button">
-              <div class="tool-tile-title">卸载工具箱配置</div>
-              <div class="tool-tile-desc">移除快捷方式与缓存（默认安全保留游戏本体）</div>
-            </button>
+          <div class="tool-group">
+            <h2 class="tool-group-title">备份、外观与体检</h2>
+            <div class="tool-grid">
+              <button class="tool-row" id="tileBackup" type="button">
+                <span class="tool-name">备份与还原配置</span>
+                <span class="tool-desc" id="tileBackupDesc">一键备份或恢复 AddOns 与 WTF 角色布局。</span>
+              </button>
+              <button class="tool-row" id="tileArtwork" type="button">
+                <span class="tool-name">自定义游戏库封面</span>
+                <span class="tool-desc">使用本地封面目录、SteamGridDB 社区图或默认封面。</span>
+              </button>
+              <button class="tool-row" id="tileDiag" type="button">
+                <span class="tool-name">环境健康体检</span>
+                <span class="tool-desc" id="tileDiagDesc">查看 Steam、战网、游戏客户端与插件的逐项状态。</span>
+              </button>
+              <button class="tool-row" id="tileVersions" type="button">
+                <span class="tool-name">固化版本清单</span>
+                <span class="tool-desc">查看当前锁定的 GE-Proton 与各外部插件稳定版本。</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="tool-group">
+            <h2 class="tool-group-title">加速源、远程协助与清理</h2>
+            <div class="tool-grid">
+              <button class="tool-row" id="tileMirror" type="button">
+                <span class="tool-name">下载加速源设置</span>
+                <span class="tool-desc" id="tileMirrorDesc">当前下载源：auto（自动测速择优）。</span>
+              </button>
+              <button class="tool-row" id="tileAssist" type="button">
+                <span class="tool-name">临时远程协助隧道</span>
+                <span class="tool-desc" id="tileAssistDesc">建立加密反向 SSH 协助通道，结束后即断零残留。</span>
+              </button>
+              <button class="tool-row" id="tileRefreshIcon" type="button">
+                <span class="tool-name">刷新桌面快捷图标</span>
+                <span class="tool-desc">重新写入 SteamOS 桌面与开始菜单入口。</span>
+              </button>
+              <button class="tool-row danger" id="tileUninstall" type="button">
+                <span class="tool-name">清理与卸载工具配置</span>
+                <span class="tool-desc">移除快捷方式与下载缓存，默认安全保留游戏本体。</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- 执行中浮层进度条（仅在执行任务时出现，不打扰日常界面） -->
-    <div class="job-bar" id="jobBar" aria-live="polite">
-      <div class="job-bar-left">
-        <span class="job-spinner"></span>
-        <div>
-          <div class="job-bar-title" id="jobBarTitle">正在执行...</div>
-          <div class="job-bar-step" id="jobBarStep">准备中</div>
+    <!-- 后台任务底部简洁进度条（仅执行中显现） -->
+    <div class="job-toast" id="jobBar" aria-live="polite">
+      <div class="job-toast-left">
+        <span class="job-dot"></span>
+        <div class="job-toast-text">
+          <div class="job-toast-title" id="jobBarTitle">正在执行</div>
+          <div class="job-toast-step" id="jobBarStep">准备中</div>
         </div>
       </div>
-      <button class="pill-btn" id="btnJobShowLog" type="button">查看日志</button>
+      <button class="ghost-btn" id="btnJobShowLog" type="button">查看详情</button>
     </div>
   </div>
 
-  <!-- 隐藏式日志抽屉（默认收起，点击“运行日志”或“查看日志”才滑出） -->
+  <!-- 按需滑出的运行日志面板 -->
   <aside class="log-sheet" id="logSheet" aria-label="运行日志">
     <div class="log-sheet-head">
       <div class="log-sheet-title">
-        <span>奥术卷轴 · 实时运行日志</span>
-        <span class="tiny-tag" id="sseTag">已连接</span>
+        <span>运行日志</span>
+        <span class="log-conn" id="sseTag">已连接</span>
       </div>
       <div class="log-sheet-actions">
-        <button class="pill-btn" id="btnClearLog" type="button">清空</button>
-        <button class="pill-btn" id="btnCloseLog" type="button">关闭</button>
+        <button class="ghost-btn" id="btnClearLog" type="button">清空</button>
+        <button class="ghost-btn" id="btnCloseLog" type="button">关闭</button>
       </div>
     </div>
     <div class="log-sheet-body" id="logBody"></div>
   </aside>
 
-  <!-- 通用聚焦弹窗（用于高级配置、确认与执行结果） -->
+  <!-- 通用弹窗 -->
   <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
-    <div class="modal-box">
+    <div class="modal-panel">
       <div class="modal-head">
         <h3 class="modal-title" id="modalTitle">提示</h3>
-        <button class="modal-x" id="modalCloseX" type="button" aria-label="关闭">×</button>
+        <button class="modal-close" id="modalCloseX" type="button" aria-label="关闭">×</button>
       </div>
-      <div class="modal-content" id="modalContent"></div>
+      <div class="modal-body" id="modalContent"></div>
       <div class="modal-foot" id="modalFoot"></div>
     </div>
   </div>
