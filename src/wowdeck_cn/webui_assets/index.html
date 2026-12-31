@@ -3,486 +3,262 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>魔兽世界：无限（国服）Steam Deck 军械库</title>
+  <title>魔兽世界：无限（国服）掌机助手</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- 左侧玄铁导航栏 -->
-    <aside class="rail" aria-label="主导航">
-      <div class="brand-crest">
-        <img src="/assets/icon.svg" alt="魔兽世界无限徽记" />
-        <div class="brand-meta">
-          <div class="brand-title">魔兽世界：无限</div>
-          <div class="brand-sub">
-            <span>国服掌机军械库</span>
-            <span class="version-pill" id="appVersion">v0.3.0</span>
-          </div>
+  <div class="launcher-shell">
+    <!-- 顶部简洁锻金导航条 -->
+    <header class="top-header">
+      <div class="brand-lockup">
+        <img class="brand-icon" src="/assets/icon.svg" alt="徽记" />
+        <div>
+          <div class="brand-name">魔兽世界：无限 <span class="brand-cn">国服掌机助手</span></div>
+          <div class="brand-ver" id="headerSubtitle">Steam Deck 开机即玩 · v0.3.0</div>
         </div>
       </div>
 
-      <nav class="nav-list" role="tablist">
-        <button class="nav-btn active" data-tab="overview" role="tab" aria-selected="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 3l8 4v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4z"/>
-            <path d="M9 12l2 2 4-4"/>
-          </svg>
-          <span>
-            <span class="nav-label-main">概览与启程</span>
-            <span class="nav-label-sub">阶段一 / 阶段二 / 诊断</span>
-          </span>
+      <nav class="mode-tabs" role="tablist" aria-label="视图切换">
+        <button class="mode-tab active" data-mode="guide" role="tab" aria-selected="true" type="button">
+          一键开玩
         </button>
-
-        <button class="nav-btn" data-tab="addons" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
-          </svg>
-          <span>
-            <span class="nav-label-main">插件与画质工坊</span>
-            <span class="nav-label-sub">手柄套餐 / Decky / 黑盒</span>
-          </span>
-        </button>
-
-        <button class="nav-btn" data-tab="maintenance" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-          </svg>
-          <span>
-            <span class="nav-label-main">外观与运维圣殿</span>
-            <span class="nav-label-sub">封面 / 备份还原 / 固化版本</span>
-          </span>
-        </button>
-
-        <button class="nav-btn" data-tab="network" role="tab" aria-selected="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <circle cx="12" cy="12" r="9"/>
-            <path d="M3.6 9h16.8M3.6 15h16.8"/>
-            <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
-          </svg>
-          <span>
-            <span class="nav-label-main">镜像与远程秘术</span>
-            <span class="nav-label-sub">加速源 / 排障 / 远程协助</span>
-          </span>
+        <button class="mode-tab" data-mode="toolbox" role="tab" aria-selected="false" type="button">
+          更多工具
         </button>
       </nav>
 
-      <div class="rail-footer">
-        <div class="dryrun-box" id="dryRunBox">
-          <div>
-            <div class="dryrun-title">预演模式 (Dry-Run)</div>
-            <div class="dryrun-sub">仅模拟推演，不改本机文件</div>
-          </div>
-          <label class="switch" aria-label="切换预演模式">
-            <input type="checkbox" id="dryRunToggle" />
-            <span class="switch-slider"></span>
-          </label>
+      <div class="header-right">
+        <button class="pill-btn" id="btnDryRunPill" type="button" title="点击切换安全模拟体验模式">
+          <span class="pill-dot"></span>
+          <span id="dryRunPillText">正式模式</span>
+        </button>
+        <button class="pill-btn" id="btnOpenLogs" type="button">运行日志</button>
+      </div>
+    </header>
+
+    <!-- 主内容舞台 -->
+    <main class="main-stage">
+      <!-- 模式一：小白 3 步一键开玩向导 -->
+      <section class="mode-view active" id="view-guide">
+        <div class="quest-hero">
+          <div class="quest-kicker" id="heroKicker">STEAM DECK 艾泽拉斯启程指南</div>
+          <h1 class="quest-title" id="heroTitle">只需 3 步，开机直接畅玩《魔兽世界：无限》</h1>
+          <p class="quest-sub" id="heroSub">不用懂任何代码，跟着亮起金边的那一步点就行。</p>
         </div>
 
-        <div class="rail-meta">
-          <div>固定容器：<code id="railPrefix">~/Games/WoWForeverCN</code></div>
-          <div>当前源：<code id="railMirror">auto</code></div>
+        <!-- 3 步主线卡片 -->
+        <div class="steps-grid">
+          <!-- 第 1 步 -->
+          <article class="step-card" id="stepCard1">
+            <div class="step-head">
+              <span class="step-num">1</span>
+              <span class="step-badge" id="step1Badge">待开始</span>
+            </div>
+            <h2 class="step-title">一键装国服战网</h2>
+            <p class="step-desc">
+              自动配好运行环境和手柄模板，并把「国服战网」放进 Steam 游戏库。
+            </p>
+            <div class="step-meta" id="step1Meta">预计耗时 1~3 分钟</div>
+            <div class="step-footer">
+              <button class="wow-btn wow-btn-gold btn-block" id="btnStep1" type="button">
+                一键安装战网
+              </button>
+            </div>
+          </article>
+
+          <!-- 第 2 步 -->
+          <article class="step-card" id="stepCard2">
+            <div class="step-head">
+              <span class="step-num">2</span>
+              <span class="step-badge" id="step2Badge">等待下载</span>
+            </div>
+            <h2 class="step-title">登录战网下游戏</h2>
+            <p class="step-desc">
+              重启 Steam 后打开库里的「国服战网」扫码登录，选中《魔兽世界：无限》点击安装。
+            </p>
+            <div class="step-meta" id="step2Meta">游戏下完后，回到这里点第 3 步</div>
+            <div class="step-footer step-footer-stack">
+              <button class="wow-btn btn-block" id="btnStep2Restart" type="button">
+                重启 Steam 去下载
+              </button>
+              <button class="link-btn" id="btnStep2Recheck" type="button">
+                已经下好了？点我刷新检测
+              </button>
+            </div>
+          </article>
+
+          <!-- 第 3 步 -->
+          <article class="step-card" id="stepCard3">
+            <div class="step-head">
+              <span class="step-num">3</span>
+              <span class="step-badge" id="step3Badge">未配置</span>
+            </div>
+            <h2 class="step-title">一键配插件与手柄</h2>
+            <p class="step-desc">
+              自动装好手柄界面、中文语音输入、画质优化和「开机直进」封面。
+            </p>
+
+            <!-- 小白友好的可视化二选一预设 -->
+            <div class="quick-picks">
+              <div class="pick-group">
+                <span class="pick-label">手柄风格</span>
+                <div class="pick-pills" id="guideProfilePills">
+                  <button class="pick-pill active" data-profile="deckui_lite" type="button">省心轻量</button>
+                  <button class="pick-pill" data-profile="consoleport_pro" type="button">经典深度</button>
+                  <button class="pick-pill" data-profile="native_clean" type="button">官方原生</button>
+                </div>
+              </div>
+              <div class="pick-group">
+                <span class="pick-label">流畅度</span>
+                <div class="pick-pills" id="guidePresetPills">
+                  <button class="pick-pill active" data-preset="balanced" type="button">45帧均衡</button>
+                  <button class="pick-pill" data-preset="battery" type="button">30帧省电</button>
+                  <button class="pick-pill" data-preset="performance" type="button">60帧流畅</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="step-footer">
+              <button class="wow-btn wow-btn-arcane btn-block" id="btnStep3" type="button">
+                一键配好并开玩
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- 底部常用快捷条 -->
+        <div class="quick-dock">
+          <button class="dock-btn" id="btnQuickUpdateAddons" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>更新插件</span>
+          </button>
+          <button class="dock-btn" id="btnQuickRepair" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <span>系统更新修复</span>
+          </button>
+          <button class="dock-btn" id="btnQuickSupport" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>
+            <span>导出排障包</span>
+          </button>
+          <button class="dock-btn" id="btnQuickAssist" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span id="dockAssistText">请求远程协助</span>
+          </button>
+          <button class="dock-btn" id="btnQuickSelfUpdate" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+            <span>检查助手更新</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 模式二：更多工具（进阶功能卡片网格，按需弹窗，页面保持整洁） -->
+      <section class="mode-view" id="view-toolbox">
+        <div class="toolbox-section">
+          <h2 class="toolbox-heading">插件与画质扩展</h2>
+          <div class="tool-grid">
+            <button class="tool-tile" id="tileHeybox" type="button">
+              <div class="tool-tile-title">安装黑盒工坊</div>
+              <div class="tool-tile-desc">复用同容器直接识别游戏，自动补齐中文字体防方块</div>
+            </button>
+            <button class="tool-tile" id="tileCurseforge" type="button">
+              <div class="tool-tile-title">安装 CurseForge 客户端</div>
+              <div class="tool-tile-desc">下载官方 Linux 版，安装 DeckKit / OPie 等国外组合</div>
+            </button>
+            <button class="tool-tile" id="tileImportZip" type="button">
+              <div class="tool-tile-title">导入本地插件 ZIP</div>
+              <div class="tool-tile-desc">把下载好的插件压缩包自动解压到 _forever_ 目录</div>
+            </button>
+            <button class="tool-tile" id="tileDecky" type="button">
+              <div class="tool-tile-title">掌机 Decky 插件</div>
+              <div class="tool-tile-desc">单独安装中文语音输入、FrostDeck 或 WoWDeck</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbox-section">
+          <h2 class="toolbox-heading">外观、备份与修复</h2>
+          <div class="tool-grid">
+            <button class="tool-tile" id="tileBackup" type="button">
+              <div class="tool-tile-title">备份与还原配置</div>
+              <div class="tool-tile-desc" id="tileBackupDesc">一键备份或恢复 AddOns 与 WTF 角色布局</div>
+            </button>
+            <button class="tool-tile" id="tileArtwork" type="button">
+              <div class="tool-tile-title">自定义游戏库封面</div>
+              <div class="tool-tile-desc">导入本地图片、SteamGridDB 社区图或恢复锻金封面</div>
+            </button>
+            <button class="tool-tile" id="tileDiag" type="button">
+              <div class="tool-tile-title">环境健康体检</div>
+              <div class="tool-tile-desc" id="tileDiagDesc">查看 Steam、战网、游戏目录与插件的逐项状态</div>
+            </button>
+            <button class="tool-tile" id="tileVersions" type="button">
+              <div class="tool-tile-title">内置固化版本清单</div>
+              <div class="tool-tile-desc">查看当前锁定的 GE-Proton 与各插件稳定版本号</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbox-section">
+          <h2 class="toolbox-heading">加速源、远程协助与清理</h2>
+          <div class="tool-grid">
+            <button class="tool-tile" id="tileMirror" type="button">
+              <div class="tool-tile-title">切换 / 配置国内加速源</div>
+              <div class="tool-tile-desc" id="tileMirrorDesc">当前源：auto（自动测速择优）</div>
+            </button>
+            <button class="tool-tile" id="tileAssist" type="button">
+              <div class="tool-tile-title">临时远程协助隧道</div>
+              <div class="tool-tile-desc" id="tileAssistDesc">一键连回技术支持中转，结束后即断零残留</div>
+            </button>
+            <button class="tool-tile" id="tileRefreshIcon" type="button">
+              <div class="tool-tile-title">修复桌面快捷图标</div>
+              <div class="tool-tile-desc">重新写入 SteamOS 桌面与开始菜单入口</div>
+            </button>
+            <button class="tool-tile tool-tile-danger" id="tileUninstall" type="button">
+              <div class="tool-tile-title">卸载工具箱配置</div>
+              <div class="tool-tile-desc">移除快捷方式与缓存（默认安全保留游戏本体）</div>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 执行中浮层进度条（仅在执行任务时出现，不打扰日常界面） -->
+    <div class="job-bar" id="jobBar" aria-live="polite">
+      <div class="job-bar-left">
+        <span class="job-spinner"></span>
+        <div>
+          <div class="job-bar-title" id="jobBarTitle">正在执行...</div>
+          <div class="job-bar-step" id="jobBarStep">准备中</div>
         </div>
       </div>
-    </aside>
-
-    <!-- 右侧主列 -->
-    <div class="main-col">
-      <header class="topbar">
-        <div class="topbar-title-wrap">
-          <h1 class="topbar-title" id="topbarTitle">概览与启程</h1>
-        </div>
-        <div class="topbar-actions">
-          <span class="status-badge" id="osBadge"><span class="status-dot"></span><span>检测中</span></span>
-          <span class="status-badge" id="jobBadge"><span class="status-dot"></span><span>待命中</span></span>
-          <button class="btn btn-sm" id="btnRefreshState" type="button">刷新诊断</button>
-          <button class="btn btn-sm" id="btnToggleLog" type="button">日志卷轴</button>
-        </div>
-      </header>
-
-      <main class="stage" id="stageScroll">
-        <div class="dryrun-banner" id="dryRunBanner">
-          <span><strong>预演模式已开启：</strong>当前所有安装与修复动作仅模拟输出流程与参数，不会修改任何文件（适合 macOS 预览或先看操作清单）。</span>
-          <button class="btn btn-sm" id="btnDisableDryRun" type="button">关闭预演</button>
-        </div>
-
-        <!-- 视图 1：概览与启程 -->
-        <section class="view-panel active" id="view-overview">
-          <div class="wow-card hero-banner">
-            <div>
-              <div class="hero-eyebrow">STEAM DECK × WORLD OF WARCRAFT: FOREVER CN</div>
-              <h2 class="hero-title">艾泽拉斯掌机启程台</h2>
-              <p class="hero-desc">
-                两段式一条龙部署：固定 Proton 容器、国服战网 <code>--setregion=CN</code>、手柄 UI 套餐、1280×800 画质档位、开机直进 <code>WoWF</code> 封面与中文语音输入。
-              </p>
-              <div class="hero-cta-row">
-                <button class="btn btn-gold" id="btnQuickPhase1" type="button">执行阶段一：装环境与国服战网</button>
-                <button class="btn btn-primary" id="btnQuickPhase2" type="button">执行阶段二：装插件与直进配置</button>
-              </div>
-            </div>
-
-            <div class="hero-stats">
-              <div class="stat-tile">
-                <div class="stat-label">GE-Proton 兼容层</div>
-                <div class="stat-value" id="statProton">检测中...</div>
-              </div>
-              <div class="stat-tile">
-                <div class="stat-label">无限客户端 (_forever_)</div>
-                <div class="stat-value" id="statWowDir">检测中...</div>
-              </div>
-              <div class="stat-tile">
-                <div class="stat-label">当前手柄套餐 / 画质</div>
-                <div class="stat-value" id="statProfile">检测中...</div>
-              </div>
-              <div class="stat-tile">
-                <div class="stat-label">环境健康检查</div>
-                <div class="stat-value" id="statHealth">检测中...</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="wow-card-flat">
-              <h3 class="card-title">
-                <span>阶段一：备好容器与国服战网</span>
-                <span class="version-pill">首次必做</span>
-              </h3>
-              <p class="card-desc">
-                自动安装固化版 GE-Proton、下载国服战网、创建固定容器 <code>~/Games/WoWForeverCN/pfx</code>、注入国服启动参数与手柄模板。完成后重启 Steam 登录战网下载《魔兽世界：无限》。
-              </p>
-              <div class="field">
-                <label for="p1SgdbKey">可选：SteamGridDB API Key（用于自动拉取官方社区封面）</label>
-                <input class="input" id="p1SgdbKey" type="password" placeholder="留空则写入内置锻金默认封面" />
-              </div>
-              <label class="check-row">
-                <input type="checkbox" id="p1UseLatest" />
-                <span>跳过固化版本，尝试拉取 GitHub 上游最新版 GE-Proton</span>
-              </label>
-              <div class="btn-row">
-                <button class="btn btn-gold" id="btnRunPhase1" type="button">开始阶段一</button>
-                <button class="btn" id="btnRestartSteam" type="button">安全关闭 Steam</button>
-              </div>
-            </div>
-
-            <div class="wow-card-flat">
-              <h3 class="card-title">
-                <span>阶段二：插件、画质与开机直进</span>
-                <span class="version-pill">下完游戏后</span>
-              </h3>
-              <p class="card-desc">
-                自动备份原有 AddOns/WTF，安装所选手柄插件套餐、写入 1280×800 画质与手柄 CVar、生成「国服直进」冷启动快捷方式及中文语音输入。
-              </p>
-              <div class="field">
-                <label for="p2WowDir">_forever_ 客户端目录（留空则自动探测）</label>
-                <div class="input-row">
-                  <input class="input" id="p2WowDir" type="text" placeholder="自动探测固定容器 / TF 卡 / compatdata" />
-                  <button class="btn btn-sm" id="btnPickWowDir" type="button">浏览目录</button>
-                </div>
-              </div>
-              <div class="grid-2" style="margin-bottom:6px;">
-                <div class="field" style="margin-bottom:0;">
-                  <label for="p2ProfileSelect">手柄 UI 套餐</label>
-                  <select class="select" id="p2ProfileSelect"></select>
-                </div>
-                <div class="field" style="margin-bottom:0;">
-                  <label for="p2PresetSelect">画质与帧率档位</label>
-                  <select class="select" id="p2PresetSelect"></select>
-                </div>
-              </div>
-              <div class="field">
-                <label for="p2DeckyMgr">可选：游戏模式侧边栏插件管理器（Decky）</label>
-                <select class="select" id="p2DeckyMgr">
-                  <option value="skip">暂不安装（稍后可单独装）</option>
-                  <option value="frostdeck">FrostDeck（推荐，支持战网与 CurseForge/GitHub）</option>
-                  <option value="wowdeck">WoWDeck（专精魔兽插件管理）</option>
-                </select>
-              </div>
-              <label class="check-row">
-                <input type="checkbox" id="p2DeckyInput" checked />
-                <span>同步安装 WoWDeck-Input（游戏模式中文拼音与背键语音转文字）</span>
-              </label>
-              <div class="btn-row">
-                <button class="btn btn-primary" id="btnRunPhase2" type="button">开始阶段二</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="section-header">
-            <h3 class="section-title">Steam Deck 环境健康自检</h3>
-            <span class="section-hint" id="diagSummaryText">实时扫描本机环境状态</span>
-          </div>
-          <div class="diag-list" id="diagList"></div>
-        </section>
-
-        <!-- 视图 2：插件与画质工坊 -->
-        <section class="view-panel" id="view-addons">
-          <div class="section-header" style="margin-top:0;">
-            <h3 class="section-title">手柄 UI 套餐与画质预设</h3>
-            <span class="section-hint">选中后可一键更新插件或切换 Config.wtf 档位</span>
-          </div>
-
-          <div class="grid-3" id="profileCards"></div>
-          <div class="grid-3" id="presetCards"></div>
-
-          <div class="btn-row" style="margin-bottom:18px;">
-            <button class="btn btn-primary" id="btnUpdateAddons" type="button">一键更新所选套餐插件</button>
-            <button class="btn btn-gold" id="btnSwitchPreset" type="button">应用所选画质档位到 Config.wtf</button>
-          </div>
-
-          <div class="grid-2">
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>Decky 掌机插件生态</span></h3>
-              <p class="card-desc">在游戏模式侧边栏实现中文打字/背键语音输入，以及免切桌面更新插件。</p>
-              <div class="btn-row">
-                <button class="btn btn-primary btn-sm" data-decky="wowdeck_input" type="button">安装 WoWDeck-Input</button>
-                <button class="btn btn-sm" data-decky="frostdeck" type="button">安装 FrostDeck</button>
-                <button class="btn btn-sm" data-decky="wowdeck" type="button">安装 WoWDeck</button>
-              </div>
-              <div class="field" style="margin-top:12px;margin-bottom:0;">
-                <label>尚未安装 Decky Loader？在 Konsole 运行官方命令：</label>
-                <div class="input-row">
-                  <input class="input" id="deckyCmdInput" type="text" readonly />
-                  <button class="btn btn-sm" id="btnCopyDeckyCmd" type="button">复制</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>本地 ZIP 插件导入</span></h3>
-              <p class="card-desc">自动识别多层嵌套 `.toc` 并安全防穿越解压，适用于 NGA、CurseForge 或黑盒下载的 ZIP。</p>
-              <div class="field">
-                <label for="zipPathInput">插件压缩包路径 (.zip)</label>
-                <div class="input-row">
-                  <input class="input" id="zipPathInput" type="text" placeholder="/home/deck/Downloads/OPie.zip" />
-                  <button class="btn btn-sm" id="btnPickZip" type="button">选文件</button>
-                </div>
-              </div>
-              <div class="btn-row">
-                <button class="btn btn-gold" id="btnImportZip" type="button">导入到 _forever_/AddOns</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>CurseForge Linux 客户端</span></h3>
-              <p class="card-desc">一键下载官方 AppImage 到 <code>~/Applications/CurseForge.AppImage</code> 并写入桌面快捷方式，方便安装 DeckKit / OPie / DynamicCam 等组合。</p>
-              <div class="btn-row">
-                <button class="btn btn-primary" id="btnInstallCurseforge" type="button">一键安装 CurseForge</button>
-              </div>
-            </div>
-
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>黑盒工坊（同容器挂载 + 中文字体修复）</span></h3>
-              <p class="card-desc">复用魔兽世界固定 Proton 容器直接识别游戏目录，并自动补齐系统中文字体防方块。</p>
-              <div class="field">
-                <label for="heyboxExeInput">黑盒工坊安装包或 heyboxwow.exe（留空则自动探测已装程序）</label>
-                <div class="input-row">
-                  <input class="input" id="heyboxExeInput" type="text" placeholder="选择下载好的 .exe 安装包" />
-                  <button class="btn btn-sm" id="btnPickHeybox" type="button">选 .exe</button>
-                </div>
-              </div>
-              <div class="btn-row">
-                <button class="btn btn-gold" id="btnMountHeybox" type="button">挂载黑盒工坊并补齐字体</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 视图 3：外观与运维圣殿 -->
-        <section class="view-panel" id="view-maintenance">
-          <div class="grid-2">
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>Steam 游戏库封面与横幅</span></h3>
-              <p class="card-desc">按优先级写入：本地自定义目录 &gt; SteamGridDB 社区图 &gt; 零依赖艾泽拉斯锻金封面。</p>
-              <div class="field">
-                <label for="artSgdbKey">可选：SteamGridDB API Key</label>
-                <input class="input" id="artSgdbKey" type="password" placeholder="填写后自动拉取社区竖版/宽版/Hero/Logo" />
-              </div>
-              <div class="field">
-                <label for="artCustomDir">可选：本地自定义封面目录（含 capsule/wide/hero/logo.png）</label>
-                <div class="input-row">
-                  <input class="input" id="artCustomDir" type="text" placeholder="留空则使用 SteamGridDB 或默认封面" />
-                  <button class="btn btn-sm" id="btnPickArtDir" type="button">选目录</button>
-                </div>
-              </div>
-              <div class="btn-row">
-                <button class="btn btn-primary" id="btnApplyArtwork" type="button">写入游戏库封面</button>
-              </div>
-            </div>
-
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>系统更新修复与干净卸载</span></h3>
-              <p class="card-desc">SteamOS 大版本更新后可一键恢复快捷方式、Proton 绑定、手柄模板与桌面图标。</p>
-              <div class="btn-row">
-                <button class="btn btn-gold" id="btnRepair" type="button">SteamOS 更新后一键修复</button>
-                <button class="btn" id="btnRefreshDesktop" type="button">仅刷新桌面图标</button>
-              </div>
-              <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);">
-                <label class="check-row">
-                  <input type="checkbox" id="uninstallRemovePrefix" />
-                  <span style="color:var(--crimson-400);">高危：同时删除 Proton 容器及其中游戏本体</span>
-                </label>
-                <div class="btn-row">
-                  <button class="btn btn-danger btn-sm" id="btnUninstall" type="button">清理并卸载工具配置</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="wow-card-flat" style="margin-bottom:14px;">
-            <div class="card-title">
-              <span>AddOns &amp; WTF 安全备份与还原</span>
-              <button class="btn btn-gold btn-sm" id="btnCreateBackup" type="button">立即全量备份</button>
-            </div>
-            <p class="card-desc">备份保存在 <code>~/Games/WoWForeverCN/backups/</code>，换插件套餐前强烈建议先留一份快照。</p>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>备份文件名</th>
-                  <th>大小</th>
-                  <th style="width:110px;">操作</th>
-                </tr>
-              </thead>
-              <tbody id="backupTableBody">
-                <tr><td colspan="3" style="color:var(--text-muted);">暂无备份记录</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="wow-card-flat">
-            <h3 class="card-title">
-              <span>内置固化组件版本清单</span>
-              <span class="version-pill" id="pinnedDateBadge">默认零 GitHub API 依赖</span>
-            </h3>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>分类</th>
-                  <th>组件</th>
-                  <th>固化版本</th>
-                  <th>上游仓库</th>
-                </tr>
-              </thead>
-              <tbody id="versionsTableBody"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <!-- 视图 4：镜像与远程秘术 -->
-        <section class="view-panel" id="view-network">
-          <div class="grid-2">
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>下载镜像源管理</span></h3>
-              <p class="card-desc">支持内置公共镜像自动测速择优，或接入你的自建国内加速网关与可选 Token 鉴权。</p>
-              <div class="field">
-                <label for="mirrorSelect">当前启用下载源</label>
-                <div class="input-row">
-                  <select class="select" id="mirrorSelect"></select>
-                  <button class="btn btn-primary btn-sm" id="btnSwitchMirror" type="button">切换</button>
-                </div>
-              </div>
-              <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle);">
-                <div class="field">
-                  <label for="customMirrorUrl">新增/覆盖自定义加速前缀 URL</label>
-                  <input class="input" id="customMirrorUrl" type="text" placeholder="http://你的加速地址:18080/gh/" />
-                </div>
-                <div class="grid-2" style="margin-bottom:8px;">
-                  <div class="field" style="margin-bottom:0;">
-                    <label for="customMirrorName">显示名称</label>
-                    <input class="input" id="customMirrorName" type="text" value="自建加速源" />
-                  </div>
-                  <div class="field" style="margin-bottom:0;">
-                    <label for="customMirrorToken">可选：鉴权 Token</label>
-                    <input class="input" id="customMirrorToken" type="password" placeholder="无则留空" />
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="customManifestUrl">可选：远程插件清单 addons.json URL</label>
-                  <input class="input" id="customManifestUrl" type="text" placeholder="留空则仅使用内置固化清单" />
-                </div>
-                <div class="btn-row">
-                  <button class="btn btn-gold btn-sm" id="btnSaveCustomMirror" type="button">保存并启用自建源</button>
-                  <button class="btn btn-danger btn-sm" id="btnRemoveCustomMirror" type="button">移除自建源</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="wow-card-flat">
-              <h3 class="card-title"><span>工具箱远程自更新 &amp; 排障导出</span></h3>
-              <p class="card-desc">通过当前加速源安全拉取最新版工具箱并原子替换（绝不触碰你的配置与游戏数据）。</p>
-              <div class="btn-row" style="margin-bottom:14px;">
-                <button class="btn btn-sm" id="btnCheckUpdate" type="button">检查远端新版本</button>
-                <button class="btn btn-primary btn-sm" id="btnSelfUpdate" type="button">立即更新工具箱</button>
-              </div>
-              <div style="padding-top:12px;border-top:1px solid var(--border-subtle);">
-                <h4 style="margin:0 0 6px;color:var(--gold-300);font-size:14px;">一键导出远程排障日志包</h4>
-                <p class="card-desc">自动汇总诊断结果、插件目录、磁盘状态与脱敏日志（绝不含战网登录态、Token 或账号名）。</p>
-                <div class="btn-row">
-                  <button class="btn btn-gold" id="btnExportSupport" type="button">导出脱敏排障包 (.tar.gz)</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="wow-card-flat">
-            <h3 class="card-title">
-              <span>临时加密反向 SSH 远程协助隧道</span>
-              <span class="version-pill" id="assistStatusPill">未连接</span>
-            </h3>
-            <p class="card-desc">
-              仅绑定中转服务器回环地址 <code>127.0.0.1</code>，零公网端口裸露；绝不要把战网或 Steam 密码发给任何人，登录请亲自在掌机屏完成。
-            </p>
-            <div class="grid-3">
-              <div class="field" style="margin-bottom:0;">
-                <label for="assistHost">中转服务器 IP 或域名</label>
-                <input class="input" id="assistHost" type="text" placeholder="技术支持提供的中转地址" />
-              </div>
-              <div class="field" style="margin-bottom:0;">
-                <label for="assistPort">分配的临时回环端口</label>
-                <input class="input" id="assistPort" type="number" value="10022" />
-              </div>
-              <div class="field" style="margin-bottom:0;">
-                <label for="assistMirrorPort">可选：本地加密镜像端口</label>
-                <input class="input" id="assistMirrorPort" type="number" placeholder="如 18080（留空跳过）" />
-              </div>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-primary" id="btnAssistStart" type="button">开启临时远程协助</button>
-              <button class="btn btn-danger" id="btnAssistStop" type="button">断开隧道并清理密钥</button>
-              <button class="btn btn-sm" id="btnAssistRefresh" type="button">刷新状态</button>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <!-- 底部奥术实时日志卷轴 -->
-      <section class="log-drawer" id="logDrawer" aria-label="实时执行日志">
-        <div class="log-drawer-bar" id="logDrawerBar">
-          <div class="log-drawer-title">
-            <span>奥术卷轴 · 实时日志</span>
-            <span class="version-pill" id="sseBadge">SSE 连接中</span>
-          </div>
-          <div class="log-drawer-tools">
-            <button class="btn btn-sm" id="btnClearLog" type="button" style="min-height:26px;padding:0 9px;">清空</button>
-            <button class="btn btn-sm" id="btnCollapseLog" type="button" style="min-height:26px;padding:0 9px;">收起</button>
-          </div>
-        </div>
-        <div class="log-body" id="logBody"></div>
-      </section>
+      <button class="pill-btn" id="btnJobShowLog" type="button">查看日志</button>
     </div>
   </div>
 
-  <!-- 通用确认与结果弹窗 -->
-  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
-    <div class="wow-card modal-card">
-      <h3 class="card-title" id="modalTitle">提示</h3>
-      <div class="modal-message" id="modalMessage"></div>
-      <div class="btn-row" style="justify-content:flex-end;">
-        <button class="btn" id="modalCancelBtn" type="button">取消</button>
-        <button class="btn btn-gold" id="modalConfirmBtn" type="button">确认</button>
+  <!-- 隐藏式日志抽屉（默认收起，点击“运行日志”或“查看日志”才滑出） -->
+  <aside class="log-sheet" id="logSheet" aria-label="运行日志">
+    <div class="log-sheet-head">
+      <div class="log-sheet-title">
+        <span>奥术卷轴 · 实时运行日志</span>
+        <span class="tiny-tag" id="sseTag">已连接</span>
       </div>
+      <div class="log-sheet-actions">
+        <button class="pill-btn" id="btnClearLog" type="button">清空</button>
+        <button class="pill-btn" id="btnCloseLog" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="log-sheet-body" id="logBody"></div>
+  </aside>
+
+  <!-- 通用聚焦弹窗（用于高级配置、确认与执行结果） -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle">提示</h3>
+        <button class="modal-x" id="modalCloseX" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-content" id="modalContent"></div>
+      <div class="modal-foot" id="modalFoot"></div>
     </div>
   </div>
 
