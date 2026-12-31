@@ -50,7 +50,7 @@ def load_custom_mirrors(paths: DeckPaths) -> List[MirrorConfig]:
         try:
             raw = json.loads(cfg_file.read_text(encoding="utf-8"))
             for item in raw.get("mirrors", []):
-                mid = str(item.get("id") or "vip_custom")
+                mid = str(item.get("id") or "custom")
                 if any(m.id == mid for m in result):
                     continue
                 result.append(
@@ -75,8 +75,8 @@ def load_custom_mirrors(paths: DeckPaths) -> List[MirrorConfig]:
 def save_custom_mirror(
     paths: DeckPaths,
     *,
-    mirror_id: str = "vip_custom",
-    name: str = "专属国内高速源",
+    mirror_id: str = "custom",
+    name: str = "自建加速源",
     github_prefix: str,
     auth_token: str = "",
     auth_header: str = "Authorization",
@@ -187,7 +187,7 @@ def resolve_mirrors_for_session(
 
 def fetch_remote_manifest_override(mirror: MirrorConfig, timeout_sec: int = 10) -> Optional[Dict[str, Any]]:
     """
-    若专属镜像配置了 manifest_url（例如会员 CDN 托管的最新 addons.json），
+    若自定义镜像配置了 manifest_url（远程托管的最新 addons.json），
     拉取并校验基本字段；拉取失败时静默返回 None 以无缝回退到本地内置清单。
     """
     url = mirror.manifest_url.strip() or os.environ.get("WOWDECK_MANIFEST_URL", "").strip()

@@ -48,7 +48,7 @@ case "$cmd" in
         echo "备注    : $note"
         echo ""
         echo "发给客户的一键配置命令："
-        echo "python3 wowdeck-cn.py set-mirror --url http://${SERVER_IP}:${MIRROR_PORT}/gh/ --name \"VIP 高速源\" --token \"${token}\" --manifest-url http://${SERVER_IP}:${MIRROR_PORT}/manifests/addons-vip.json"
+        echo "python3 wowdeck-cn.py set-mirror --url http://${SERVER_IP}:${MIRROR_PORT}/gh/ --name \"自建加速源\" --token \"${token}\" --manifest-url http://${SERVER_IP}:${MIRROR_PORT}/manifests/addons-custom.json"
         ;;
     list)
         echo "=== 当前生效 Token ($TOKENS_FILE) ==="

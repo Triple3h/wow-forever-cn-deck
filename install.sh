@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wow-forever-cn-deck 一键引导脚本（仿 BitOfJoy-LGC 体验）
+# wow-forever-cn-deck 一键引导脚本
 # 用法（桌面模式 Konsole）：
 #   curl -fsSL https://raw.githubusercontent.com/<YOUR_USER>/wow-forever-cn-deck/main/install.sh | bash
 

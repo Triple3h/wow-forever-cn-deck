@@ -1,8 +1,8 @@
 # 腾讯云纯 IP 服务端部署指南（无需域名、无需 80/443 备案）
 
 本目录用于搭建你自己的私有服务底座，与开源客户端 `wow-forever-cn-deck` 完全解耦：
-- **GitHub 公开仓库**：只放开源客户端代码（引流 + 建立信任）
-- **腾讯云服务器**：承载高速缓存镜像网关、私有 VIP 配置清单、以及**方案三**加密反向 SSH 远程协助跳板
+- **客户端代码**：通用开源工具箱（不含任何硬编码密钥、IP 或私有清单）
+- **自建中转服务器**：承载高速缓存镜像网关、远程扩展清单以及加密反向 SSH 远程协助跳板
 
 ---
 
@@ -18,13 +18,13 @@ chmod +x manage_token.sh manage_assist_user.sh
 
 # 编辑 .env，填入你的腾讯云公网 IP
 # 推荐：若只在远程协助 SSH 隧道内加速，保持 MIRROR_BIND_ADDR=127.0.0.1（零公网暴露）
-# 若要给会员自助拉取，改为 MIRROR_BIND_ADDR=0.0.0.0 并在安全组放行 TCP 18080
+# 若需要公网自助拉取，改为 MIRROR_BIND_ADDR=0.0.0.0 并在安全组放行 TCP 18080
 nano .env
 
 docker compose up -d mirror-gateway
 ```
 
-### 2. 初始化受限反向隧道账户（方案三核心）
+### 2. 初始化受限反向隧道账户
 ```bash
 sudo bash manage_assist_user.sh init
 ```
@@ -32,7 +32,7 @@ sudo bash manage_assist_user.sh init
 
 ---
 
-## 二、方案三远程代装标准交付 SOP（零明文、零密码泄露）
+## 二、远程协助标准流程（零明文、零密码泄露）
 
 1. **客户侧准备（Steam Deck 桌面模式打开 Konsole）**：
    - 设置一次性临时密码（若尚未设置）：`passwd`
@@ -64,7 +64,7 @@ sudo bash manage_assist_user.sh init
 
 ---
 
-## 三、签发按单 / 限时会员镜像 Token（自助加速模式）
+## 三、签发限时镜像 Token（自助加速模式）
 
 当你把 `MIRROR_BIND_ADDR=0.0.0.0` 并在腾讯云安全组放行 `18080` 后：
 ```bash
@@ -90,5 +90,5 @@ sudo bash manage_assist_user.sh init
 ## 五、安全与合规清单
 
 - 仅代理 `github.com` / `raw.githubusercontent.com` / `objects.githubusercontent.com` / `codeload.github.com` 开源资源，**严禁托管暴雪游戏本体或战网客户端**。
-- `.env`、`tokens.map`、`frps.toml` 均已在根目录 `.gitignore` 中忽略，**切勿提交到公开仓库**。
-- 后续如果正式推出长期会员制并准备切 HTTPS，只需买一个便宜域名 + 腾讯云免费 ICP 备案，再套一层 Caddy / Nginx SSL 即可，客户侧重新执行一次 `set-mirror` 即可无缝切换。
+- `.env`、`tokens.map`、`frps.toml` 均已在根目录 `.gitignore` 中忽略，**切勿提交到代码仓库**。
+- 后续如果准备切换 HTTPS，只需绑定已备案域名并套一层 Caddy / Nginx SSL 即可，客户端重新执行一次 `set-mirror` 即可无缝切换。

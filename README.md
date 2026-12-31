@@ -2,7 +2,7 @@
 
 > 专为 **Steam Deck（SteamOS / Bazzite）×《魔兽世界：无限》（World of Warcraft: Forever）国服** 打造的一条龙自动安装、手柄 UI 布局与维护工具箱。
 
-受国内掌机圈 **BitOfJoy-LGC** 启发，本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash + Zenity）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与双模中文向导（桌面模式默认弹出图形界面，SSH / 终端自动切换中文菜单）。
+本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash + Zenity）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与双模中文向导（桌面模式默认弹出图形界面，SSH / 终端自动切换中文菜单）。
 
 ---
 
@@ -18,10 +18,10 @@
   1. **DeckUIForever 轻量开箱套装**（默认推荐）：`DeckUIForever` + `DeckForeverAddon`，类 FF14 紧凑手柄 UI，进游戏输 `/df` 即可微调。
   2. **ConsolePort 经典深度手柄套装**：`ConsolePort` + `DeckForeverAddon`，并支持本地 ZIP 一键导入 `OPie` / `DynamicCam` / `Dialogue UI` 或国内整合包。
   3. **原生手柄纯净优化套装**：保留官方原生手柄界面，仅写入最佳画质预设与 `GamePadEnable` / 软目标交互参数。
-* **LGC 风格运维自救箱 & 远程排障**
+* **运维自救箱 & 远程排障**
   * 环境健康自检、一键更新插件、一键切换 30/45/60 FPS 画质档位、AddOns & WTF 全量打包备份/还原、SteamOS 更新后快捷方式一键修复、干净卸载（默认绝不删游戏本体与备份）。
-  * **一键导出远程排障日志包（`.tar.gz`）**：自动打包系统信息、磁盘空间、自检结果、已装插件与运行日志，并**自动脱敏隐藏 Token / API Key / 战网账号名**（绝不打包登录态），发给远程技术支持即可秒级定位问题。
-  * **可插拔国内专属高速镜像源**：除内置免费公共加速源外，支持在菜单、CLI 或环境变量接入自建/会员 CDN 加速前缀、防盗刷鉴权 Token 与远程插件清单热更新。
+  * **一键导出远程排障日志包（`.tar.gz`）**：自动打包系统信息、磁盘空间、自检结果、已装插件与运行日志，并**自动脱敏隐藏 Token / API Key / 战网账号名**（绝不打包登录态），便于远程协助快速定位问题。
+  * **可插拔自定义镜像源**：除内置公共加速源外，支持在菜单、CLI 或环境变量接入自建 CDN / 反代加速前缀、可选鉴权 Token 与远程插件清单覆盖。
 
 ---
 
@@ -29,7 +29,7 @@
 
 ### 方式一：一行命令安装并启动（推荐）
 
-在 Steam Deck 桌面模式打开 **Konsole** 执行（仓库公开后即可直接一键拉取，私有仓库可先配置本地克隆或专属加速源）：
+在 Steam Deck 桌面模式打开 **Konsole** 执行：
 
 ```bash
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/Triple3h/wow-forever-cn-deck/main/install.sh | WOWDECK_REPO=Triple3h/wow-forever-cn-deck bash
@@ -91,16 +91,16 @@ python3 wowdeck-cn.py import-zip ~/Downloads/OPie.zip
 # 一键导出自动脱敏的远程排障日志包（发给远程技术支持排障）
 python3 wowdeck-cn.py export-support
 
-# 方案三：发起/查看/关闭临时加密反向 SSH 远程协助隧道（腾讯云纯 IP 可用）
-python3 wowdeck-cn.py remote-assist start --relay-host <腾讯云IP> --remote-port 10022 --mirror-port 18080 --background
+# 发起/查看/关闭临时加密反向 SSH 远程协助隧道
+python3 wowdeck-cn.py remote-assist start --relay-host <中转服务器IP> --remote-port 10022 --mirror-port 18080 --background
 python3 wowdeck-cn.py remote-assist status
 python3 wowdeck-cn.py remote-assist stop --remove-temp-key
 
-# 接入可插拔国内专属高速镜像源（支持防盗刷 Token 与远程插件清单热更新）
+# 接入自定义加速镜像源（支持可选 Token 与远程插件清单覆盖）
 python3 wowdeck-cn.py set-mirror \
   --url https://cdn.yourdomain.com/gh/ \
-  --name "VIP 专属高速源" \
-  --token "<你的会员Token>" \
+  --name "自建加速源" \
+  --token "<你的Token>" \
   --manifest-url https://cdn.yourdomain.com/manifests/addons.json
 
 # 或通过环境变量临时启用专属加速源（适合一行 curl 交付）
@@ -116,7 +116,7 @@ python3 wowdeck-cn.py restore ~/Games/WoWForeverCN/backups/wow-forever-backup-xx
 ## 项目结构
 
 ```text
-├── install.sh                    # LGC 风格一行安装与桌面图标生成脚本
+├── install.sh                    # 一行安装与桌面图标生成脚本
 ├── wowdeck-cn.py                 # 零依赖主启动脚本
 ├── manifests/
 │   ├── addons.json               # 插件源、三大套餐与战网国服参数清单

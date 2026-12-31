@@ -399,7 +399,7 @@ def run_diagnostics_view(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> L
 
 
 def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> None:
-    """主交互循环（类似 BitOfJoy-LGC 主菜单）。"""
+    """主交互循环。"""
     while True:
         choice = ui.choose(
             f"魔兽世界：无限（国服）Steam Deck 一条龙工具箱 v{__version__}",
@@ -416,10 +416,10 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 ("switch_preset", "切换 Steam Deck 画质与帧率档位", "在 30fps 续航 / 45fps 均衡 / 60fps 流畅之间一键切换"),
                 ("backup", "备份 AddOns 与 WTF 配置", "打包备份到 Games/WoWForeverCN/backups"),
                 ("restore", "从备份还原配置", "恢复之前备份的插件与角色界面布局"),
-                ("diagnose", "环境健康自检（LGC 排障）", "检查 Steam、GE-Proton、国服战网、_forever_、Decky 与手柄参数"),
-                ("export_support", "一键导出远程排障日志包 (.tar.gz)", "自动脱敏汇总系统、诊断、插件与日志，发给技术支持秒级定位问题"),
-                ("remote_assist", "远程协助隧道（方案三：临时反向 SSH）", "一键连回技术支持中转服务器，结束即断零残留"),
-                ("mirror", "切换 / 配置国内专属高速镜像源", "自动测速，或接入自建/会员 CDN 加速地址与鉴权 Token"),
+                ("diagnose", "环境健康自检", "检查 Steam、GE-Proton、国服战网、_forever_、Decky 与手柄参数"),
+                ("export_support", "一键导出远程排障日志包 (.tar.gz)", "自动脱敏汇总系统、诊断、插件与日志，便于远程定位问题"),
+                ("remote_assist", "远程协助隧道（临时反向 SSH）", "一键连回中转服务器，结束即断零残留"),
+                ("mirror", "切换 / 配置自定义镜像源", "自动测速，或接入自建 CDN / 反代加速地址与鉴权 Token"),
                 ("repair", "SteamOS 更新后一键修复", "重写快捷方式、重新绑定 Proton 与恢复手柄模板"),
                 ("decky_hint", "查看 Decky Loader 安装命令", "尚未装 Decky 插件商店时可查看官方一键命令"),
                 ("uninstall", "干净卸载工具配置", "移除快捷方式与脚本（默认安全保留游戏本体与备份）"),
@@ -635,8 +635,8 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 mirrors, _, _ = load_effective_mirrors(paths)
                 m_choices: List[MenuChoice] = [
                     ("auto", "自动测速择优（推荐）", "每次启动自动并发探测最快可用源"),
-                    ("__add_custom__", "+ 新增/更新专属国内高速镜像源（VIP / 自建 CDN）", "填写镜像前缀、可选鉴权 Token 与远程清单 URL"),
-                    ("__remove_custom__", "- 移除已保存的专属镜像源 (vip_custom)", "恢复仅使用内置公共加速源"),
+                    ("__add_custom__", "+ 新增/更新自定义加速镜像源（自建 CDN / 反代）", "填写镜像前缀、可选鉴权 Token 与远程清单 URL"),
+                    ("__remove_custom__", "- 移除已保存的自定义镜像源 (custom)", "恢复仅使用内置公共加速源"),
                 ] + [
                     (m.id, m.name, (m.github_prefix or "直连") + (" [已鉴权]" if m.auth_token else ""))
                     for m in mirrors
@@ -649,12 +649,12 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                         default="https://",
                     )
                     if url and url != "https://":
-                        name = ui.prompt_text("镜像源名称", "给这个专属源起个名字", default="VIP 专属高速源") or "VIP 专属高速源"
-                        token = ui.prompt_text("可选：鉴权 Token", "若该加速源启用了防盗刷 Token 请输入（无则留空）", hide_text=True) or ""
-                        m_url = ui.prompt_text("可选：远程插件清单 URL", "若需热更新专属插件清单请输入 addons.json 地址（无则留空）") or ""
+                        name = ui.prompt_text("镜像源名称", "给这个自定义源起个名字", default="自建加速源") or "自建加速源"
+                        token = ui.prompt_text("可选：鉴权 Token", "若该加速源启用了 Token 校验请输入（无则留空）", hide_text=True) or ""
+                        m_url = ui.prompt_text("可选：远程插件清单 URL", "若需热更新扩展插件清单请输入 addons.json 地址（无则留空）") or ""
                         saved = save_custom_mirror(
                             paths,
-                            mirror_id="vip_custom",
+                            mirror_id="custom",
                             name=name,
                             github_prefix=url,
                             auth_token=token,
@@ -665,8 +665,8 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                         append_log(paths, f"配置专属镜像源: {saved.name} -> {saved.github_prefix}")
                         ui.info("专属镜像已启用", f"已保存并切换至：{saved.name}\n前缀：{saved.github_prefix}")
                 elif picked_m == "__remove_custom__":
-                    removed_ok = remove_custom_mirror(paths, "vip_custom")
-                    if state.mirror_id == "vip_custom":
+                    removed_ok = remove_custom_mirror(paths, "custom")
+                    if state.mirror_id == "custom":
                         state.mirror_id = "auto"
                         save_state(paths, state)
                     ui.info("操作完成", "已移除专属镜像源并切回自动测速。" if removed_ok else "当前未保存专属镜像源。")

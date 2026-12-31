@@ -34,8 +34,8 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
             paths = self._make_paths(Path(tmp))
             saved = save_custom_mirror(
                 paths,
-                mirror_id="vip_custom",
-                name="VIP 专属高速源",
+                mirror_id="custom",
+                name="自建高速源",
                 github_prefix="https://cdn.example.com/gh",
                 auth_token="sk_secret_token_999",
                 auth_header="X-Mirror-Token",
@@ -47,10 +47,10 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
 
             loaded = load_custom_mirrors(paths)
             self.assertEqual(len(loaded), 1)
-            self.assertEqual(loaded[0].id, "vip_custom")
+            self.assertEqual(loaded[0].id, "custom")
 
             effective, _, _ = load_effective_mirrors(paths)
-            self.assertEqual(effective[0].id, "vip_custom")
+            self.assertEqual(effective[0].id, "custom")
 
             # 环境变量可临时覆盖为第一优先级
             with patch.dict(
@@ -65,23 +65,23 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
                 self.assertEqual(best.build_headers()["Authorization"], "Bearer env_tok_123")
                 self.assertGreater(len(ordered), 2)
 
-            self.assertTrue(remove_custom_mirror(paths, "vip_custom"))
+            self.assertTrue(remove_custom_mirror(paths, "custom"))
             self.assertEqual(load_custom_mirrors(paths), [])
 
     def test_remote_manifest_override_merges_cleanly(self):
         merged = load_addons_manifest(
             remote_override={
                 "addons": {
-                    "vip_class_pack": {
-                        "id": "vip_class_pack",
+                    "custom_class_pack": {
+                        "id": "custom_class_pack",
                         "name": "全职业手柄精调包",
                         "source_type": "direct_url",
-                        "url": "https://cdn.example.com/vip_class_pack.zip",
+                        "url": "https://cdn.example.com/custom_class_pack.zip",
                     }
                 }
             }
         )
-        self.assertIn("vip_class_pack", merged["addons"])
+        self.assertIn("custom_class_pack", merged["addons"])
         self.assertIn("deck_ui_forever", merged["addons"])
 
     def test_export_support_bundle_redacts_all_secrets(self):
@@ -100,11 +100,11 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
 
             save_custom_mirror(
                 paths,
-                github_prefix="https://vip.example.com/gh/",
-                auth_token="TOP_SECRET_VIP_TOKEN",
+                github_prefix="https://cdn.example.com/gh/",
+                auth_token="TOP_SECRET_MIRROR_TOKEN",
             )
             state = ToolState(
-                mirror_id="vip_custom",
+                mirror_id="custom",
                 wow_forever_dir=str(wowf),
                 extra={"sgdb_api_key": "SGDB_PRIVATE_KEY_888"},
             )
@@ -129,7 +129,7 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
                 self.assertIn("***REDACTED***", state_text)
 
                 cm_text = tf.extractfile("custom_mirrors_sanitized.json").read().decode("utf-8")
-                self.assertNotIn("TOP_SECRET_VIP_TOKEN", cm_text)
+                self.assertNotIn("TOP_SECRET_MIRROR_TOKEN", cm_text)
                 self.assertIn("***REDACTED***", cm_text)
 
                 wtf_text = tf.extractfile("Config_wtf_sanitized.txt").read().decode("utf-8")
@@ -148,8 +148,8 @@ class TestSupportAndPluggableMirrors(unittest.TestCase):
                     "--steam-root", str(paths.steam_root),
                     "--game-base", str(paths.game_base_dir),
                     "set-mirror",
-                    "--url", "https://cdn.myshop.cn/gh/",
-                    "--name", "店主高速源",
+                    "--url", "https://cdn.example.com/gh/",
+                    "--name", "自建高速源",
                     "--token", "my_token_001",
                 ])
                 self.assertEqual(rc1, 0)
