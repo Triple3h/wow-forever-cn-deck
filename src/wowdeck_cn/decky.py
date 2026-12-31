@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from wowdeck_cn.addons import load_addons_manifest, resolve_github_addon_download_url
 from wowdeck_cn.env import DeckPaths
@@ -63,51 +63,62 @@ def check_decky_status(paths: DeckPaths) -> DeckyStatus:
     )
 
 
+def resolve_decky_plugin_download(
+    spec: Dict[str, str],
+    *,
+    use_latest: bool = False,
+) -> Tuple[str, str, str]:
+    """解析 Decky 插件下载链接；默认使用固化稳定版本（避开 -source.zip 干扰与 GitHub API 限流）。"""
+    if not use_latest and spec.get("pinned_url"):
+        url = str(spec["pinned_url"])
+        filename = str(spec.get("pinned_filename") or Path(url).name)
+        version = str(spec.get("pinned_version") or "pinned")
+        return url, filename, version
+
+    url, filename = resolve_github_addon_download_url(
+        spec["repo"],
+        spec.get("asset_pattern", r".*\.zip$"),
+    )
+    return url, filename, "latest"
+
+
 def download_decky_plugin_zip(
     plugin_id: str,
     paths: DeckPaths,
     mirrors: List[MirrorConfig],
+    *,
+    manifest: Optional[dict] = None,
+    use_latest: bool = False,
 ) -> Path:
-    manifest = load_addons_manifest()
-    plugins = manifest["decky_plugins"]
+    data = manifest or load_addons_manifest()
+    plugins = data["decky_plugins"]
     if plugin_id not in plugins:
         raise KeyError(f"未知 Decky 插件: {plugin_id}")
 
     spec = plugins[plugin_id]
-    direct_url = spec.get("direct_zip_url", "").strip()
-    try:
-        url, filename = resolve_github_addon_download_url(
-            spec["repo"],
-            spec.get("asset_pattern", r".*\.zip$"),
-        )
-    except Exception:
-        if not direct_url:
-            raise
-        url = direct_url
-        filename = Path(direct_url).name
-
+    url, filename, _ = resolve_decky_plugin_download(spec, use_latest=use_latest)
     paths.cache_dir.mkdir(parents=True, exist_ok=True)
     dest = paths.cache_dir / filename
-    try:
-        return download_file(url, dest, mirrors=mirrors, timeout_sec=60)
-    except Exception:
-        if direct_url and direct_url != url:
-            return download_file(direct_url, dest, mirrors=mirrors, timeout_sec=60)
-        raise
+    return download_file(url, dest, mirrors=mirrors, timeout_sec=60)
 
 
 def install_decky_plugin(
     plugin_id: str,
     paths: DeckPaths,
     mirrors: List[MirrorConfig],
+    *,
+    manifest: Optional[dict] = None,
+    use_latest: bool = False,
 ) -> Tuple[bool, Path, str]:
     """
-    下载指定 Decky 插件最新 Release ZIP，优先直接解压至 ~/homebrew/plugins/；
+    下载指定 Decky 插件固化 Release ZIP，优先直接解压至 ~/homebrew/plugins/；
     若未装 Decky 或目录属于 root 权限，则保留 ZIP 并给出清晰的游戏模式导入说明。
     """
-    manifest = load_addons_manifest()
-    display_name = manifest["decky_plugins"][plugin_id]["name"]
-    zip_path = download_decky_plugin_zip(plugin_id, paths, mirrors)
+    data = manifest or load_addons_manifest()
+    spec = data["decky_plugins"][plugin_id]
+    ver_label = spec.get("pinned_version", "latest") if not use_latest else "latest"
+    display_name = f"{spec['name']} ({ver_label})"
+    zip_path = download_decky_plugin_zip(plugin_id, paths, mirrors, manifest=data, use_latest=use_latest)
     status = check_decky_status(paths)
 
     if not status.decky_installed:
@@ -156,6 +167,9 @@ def install_decky_plugin(
 def install_wowdeck_input(
     paths: DeckPaths,
     mirrors: List[MirrorConfig],
+    *,
+    manifest: Optional[dict] = None,
+    use_latest: bool = False,
 ) -> Tuple[bool, Path, str]:
     """向后兼容封装：安装 WoWDeck-Input 中文输入/语音插件。"""
-    return install_decky_plugin("wowdeck_input", paths, mirrors)
+    return install_decky_plugin("wowdeck_input", paths, mirrors, manifest=manifest, use_latest=use_latest)

@@ -57,50 +57,103 @@ def _safe_extract_tar(archive_path: Path, dest_dir: Path) -> List[str]:
     return sorted(top_dirs)
 
 
+def resolve_ge_proton_download(
+    proton_cfg: Optional[dict] = None,
+    *,
+    repo: str = "GloriousEggroll/proton-ge-custom",
+    use_latest: bool = False,
+) -> Optional[Tuple[str, str, str, Optional[str]]]:
+    """
+    解析 GE-Proton 下载信息，返回 (tag_name, tar_url, tar_filename, sha512_url)。
+    默认优先使用 manifests/addons.json 中固化的 x86_64 稳定版本（零 GitHub API 调用、100% 命中缓存）；
+    仅在 use_latest=True 或未配置固化地址时查询 GitHub Release API。
+    """
+    cfg = proton_cfg or {}
+    if not use_latest and cfg.get("pinned_url") and cfg.get("pinned_version"):
+        tag = str(cfg["pinned_version"])
+        tar_url = str(cfg["pinned_url"])
+        tar_name = str(cfg.get("pinned_filename") or Path(tar_url).name)
+        sha_url = str(cfg.get("pinned_sha512_url") or "") or None
+        return tag, tar_url, tar_name, sha_url
+
+    target_repo = str(cfg.get("repo") or repo)
+    asset_suffix = str(cfg.get("asset_suffix") or "x86_64.tar.gz")
+    checksum_suffix = str(cfg.get("checksum_suffix") or "x86_64.sha512sum")
+
+    release = fetch_latest_github_release(target_repo)
+    if not release:
+        return None
+
+    assets = release.get("assets", [])
+    tar_asset = next((a for a in assets if a["name"].endswith(asset_suffix)), None)
+    if not tar_asset:
+        # 兜底匹配非 aarch64 的 .tar.gz（Steam Deck 为 x86_64 架构）
+        tar_asset = next(
+            (a for a in assets if a["name"].endswith(".tar.gz") and "aarch64" not in a["name"].lower()),
+            None,
+        )
+    if not tar_asset:
+        return None
+
+    sha_asset = next((a for a in assets if a["name"].endswith(checksum_suffix)), None)
+    if not sha_asset:
+        sha_asset = next(
+            (a for a in assets if a["name"].endswith(".sha512sum") and "aarch64" not in a["name"].lower()),
+            None,
+        )
+    tag_name = str(release.get("tag_name") or Path(tar_asset["name"]).stem)
+    return (
+        tag_name,
+        tar_asset["browser_download_url"],
+        tar_asset["name"],
+        sha_asset["browser_download_url"] if sha_asset else None,
+    )
+
+
 def ensure_ge_proton(
     paths: DeckPaths,
     mirrors: List[MirrorConfig],
     *,
     repo: str = "GloriousEggroll/proton-ge-custom",
+    proton_cfg: Optional[dict] = None,
     force_update: bool = False,
+    use_latest: bool = False,
     progress_cb: Optional[Callable[[int, int], None]] = None,
 ) -> Tuple[str, bool]:
     """确保已安装 GE-Proton；返回 (proton_name, newly_installed)。"""
     installed = list_installed_ge_protons(paths)
-    if installed and not force_update:
-        return installed[0], False
+    pinned_tag = str((proton_cfg or {}).get("pinned_version") or "")
 
-    release = fetch_latest_github_release(repo)
-    if not release:
-        if installed:
+    # 默认若已安装固化版本（或已装任意 GE-Proton 且未要求强制更新）则直接复用
+    if not force_update:
+        if pinned_tag and not use_latest and (paths.compat_tools_dir / pinned_tag).is_dir():
+            return pinned_tag, False
+        if installed and (not pinned_tag or use_latest):
             return installed[0], False
-        return "proton_experimental", False
 
-    assets = release.get("assets", [])
-    tar_asset = next((a for a in assets if a["name"].endswith(".tar.gz")), None)
-    sha_asset = next((a for a in assets if a["name"].endswith(".sha512sum")), None)
-    if not tar_asset:
+    resolved = resolve_ge_proton_download(proton_cfg, repo=repo, use_latest=use_latest)
+    if not resolved:
         return (installed[0] if installed else "proton_experimental"), False
 
-    tag_name = str(release.get("tag_name") or Path(tar_asset["name"]).stem)
+    tag_name, tar_url, tar_filename, sha_url = resolved
     if (paths.compat_tools_dir / tag_name).is_dir() and not force_update:
         return tag_name, False
 
     paths.cache_dir.mkdir(parents=True, exist_ok=True)
     expected_sha512: Optional[str] = None
-    if sha_asset:
-        sha_path = paths.cache_dir / sha_asset["name"]
+    if sha_url:
+        sha_path = paths.cache_dir / f"{tag_name}.sha512sum"
         try:
-            download_file(sha_asset["browser_download_url"], sha_path, mirrors=mirrors, timeout_sec=15)
+            download_file(sha_url, sha_path, mirrors=mirrors, timeout_sec=15)
             first_token = sha_path.read_text(encoding="utf-8", errors="ignore").strip().split()
             if first_token:
                 expected_sha512 = first_token[0]
         except Exception:
             expected_sha512 = None
 
-    tar_path = paths.cache_dir / tar_asset["name"]
+    tar_path = paths.cache_dir / tar_filename
     download_file(
-        tar_asset["browser_download_url"],
+        tar_url,
         tar_path,
         mirrors=mirrors,
         timeout_sec=120,

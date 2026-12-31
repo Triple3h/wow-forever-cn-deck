@@ -20,6 +20,7 @@ class AddonInstallReport:
     profile_id: str
     installed_folders: List[str] = field(default_factory=list)
     succeeded_addons: List[str] = field(default_factory=list)
+    installed_versions: Dict[str, str] = field(default_factory=dict)
     failed_addons: Dict[str, str] = field(default_factory=dict)
     manual_hints: List[Dict[str, str]] = field(default_factory=list)
 
@@ -155,6 +156,36 @@ def resolve_github_addon_download_url(
     return f"https://github.com/{repo}/archive/HEAD.zip", f"{repo_name}-HEAD.zip"
 
 
+def resolve_addon_download(
+    spec: Dict[str, Any],
+    *,
+    use_latest: bool = False,
+) -> tuple[str, str, str]:
+    """
+    解析插件下载地址、缓存文件名与版本号字符串，返回 (url, filename, version_label)。
+    默认优先使用 manifests/addons.json 中固化的稳定版本链接（零 GitHub API 依赖）；
+    当 use_latest=True 或未配置 pinned_url 时才动态查询上游最新 Release。
+    """
+    source_type = spec.get("source_type", "github_release_or_archive")
+    if source_type == "direct_url":
+        url = str(spec["url"])
+        filename = str(spec.get("pinned_filename") or f"{spec.get('id', 'addon')}.zip")
+        version = str(spec.get("pinned_version") or "custom")
+        return url, filename, version
+
+    if not use_latest and spec.get("pinned_url"):
+        url = str(spec["pinned_url"])
+        filename = str(spec.get("pinned_filename") or Path(url).name)
+        version = str(spec.get("pinned_version") or "pinned")
+        return url, filename, version
+
+    url, filename = resolve_github_addon_download_url(
+        spec["repo"],
+        spec.get("asset_pattern", r".*\.zip$"),
+    )
+    return url, filename, "latest"
+
+
 def install_profile_addons(
     wow_forever_dir: Path,
     profile_id: str,
@@ -162,6 +193,7 @@ def install_profile_addons(
     cache_dir: Path,
     *,
     manifest: Optional[Dict[str, Any]] = None,
+    use_latest: bool = False,
     status_cb: Optional[Callable[[str], None]] = None,
 ) -> AddonInstallReport:
     """按预设套餐批量下载并安装插件，返回详细安装报告。"""
@@ -179,20 +211,13 @@ def install_profile_addons(
         spec = addon_catalog[addon_id]
         name = spec["name"]
         source_type = spec.get("source_type", "github_release_or_archive")
+        if source_type not in ("github_release_or_archive", "github_release", "direct_url"):
+            continue
+        ver_hint = spec.get("pinned_version", "latest") if not use_latest else "latest"
         if status_cb:
-            status_cb(f"正在安装 {name} ...")
+            status_cb(f"正在安装 {name} ({ver_hint}) ...")
         try:
-            if source_type in ("github_release_or_archive", "github_release"):
-                url, filename = resolve_github_addon_download_url(
-                    spec["repo"],
-                    spec.get("asset_pattern", r".*\.zip$"),
-                )
-            elif source_type == "direct_url":
-                url = spec["url"]
-                filename = f"{addon_id}.zip"
-            else:
-                continue
-
+            url, filename, resolved_ver = resolve_addon_download(spec, use_latest=use_latest)
             zip_path = cache_dir / filename
             download_file(url, zip_path, mirrors=mirrors, timeout_sec=60)
             folders = install_addon_zip(
@@ -202,6 +227,7 @@ def install_profile_addons(
             )
             report.installed_folders.extend(folders)
             report.succeeded_addons.append(name)
+            report.installed_versions[addon_id] = resolved_ver
         except Exception as exc:
             report.failed_addons[name] = str(exc)
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wow-forever-cn-deck"
-version = "0.2.0"
+version = "0.2.1"
 description = "Steam Deck 《魔兽世界：无限》（国服）一条龙自动安装、插件与手柄布局优化工具箱"
 readme = "README.md"
 license = { text = "MIT" }

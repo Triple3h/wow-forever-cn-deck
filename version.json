@@ -1,6 +1,6 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "repo": "Triple3h/wow-forever-cn-deck",
   "branch": "main",
-  "notes": "新增工具箱内置一键远程自更新、桌面+开始菜单双入口、临时反向 SSH 远程协助、可插拔自定义镜像源与脱敏排障日志导出。"
+  "notes": "全面固化外部依赖与插件稳定版本（GE-Proton11-20 x86_64、DeckForeverAddon v1.0.1、DeckUIForever 0314342、ConsolePort 3.3.22、WoWDeck-Input v2.0.1、FrostDeck v1.1.0、WoWDeck v1.7.0），修复 ARM 包与源码包误匹配，默认零 GitHub API 依赖。"
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from wowdeck_cn import __version__
-from wowdeck_cn.addons import install_addon_zip, install_profile_addons
+from wowdeck_cn.addons import install_addon_zip, install_profile_addons, load_addons_manifest
 from wowdeck_cn.artwork import apply_shortcut_artwork
 from wowdeck_cn.curseforge import install_curseforge_linux
 from wowdeck_cn.decky import install_decky_plugin
@@ -52,10 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--game-base", type=Path, default=None, help="自定义固定容器根目录（默认 ~/Games/WoWForeverCN）")
     parser.add_argument("--mirror", default=None, help="指定镜像源 ID（auto / direct / ghfast / ghproxy_net / gh_llkk）")
     parser.add_argument("--dry-run", action="store_true", help="仅预演将执行的操作，不改动文件")
+    parser.add_argument("--use-latest", action="store_true", help="跳过固化版本锁定，动态查询 GitHub 上游最新版")
 
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("diagnose", help="运行环境健康诊断")
+    sub.add_parser("versions", help="查看所有内置固化组件与外部插件的锁定版本")
     p1 = sub.add_parser("phase1", help="阶段一：安装 GE-Proton、下载国服战网并写入 Steam 快捷方式")
     p1.add_argument("--sgdb-key", default=None, help="可选：SteamGridDB API Key（用于拉取官方社区封面）")
 
@@ -158,8 +160,28 @@ def main(argv: Optional[List[str]] = None) -> int:
             run_interactive_main(paths, state, ui)
         elif args.command == "diagnose":
             run_diagnostics_view(paths, state, ui)
+        elif args.command == "versions":
+            m = load_addons_manifest()
+            lines = [f"工具箱版本: v{__version__}（清单固化日期: {m.get('pinned_at', '未知')}）", ""]
+            pg = m["proton_ge"]
+            lines.append(f"[兼容层] GE-Proton: {pg.get('pinned_version', 'latest')} ({pg['repo']})")
+            lines.append("\n[游戏内插件]")
+            for aid, spec in m["addons"].items():
+                if spec.get("pinned_version"):
+                    lines.append(f"  • {aid}: {spec['pinned_version']} ({spec['repo']})")
+            lines.append("\n[Decky 插件]")
+            for pid, spec in m["decky_plugins"].items():
+                lines.append(f"  • {pid}: {spec.get('pinned_version', 'latest')} ({spec['repo']})")
+            ui.info("内置固化依赖版本清单", "\n".join(lines))
         elif args.command == "phase1":
-            run_phase1_prepare_battlenet(paths, state, ui, sgdb_api_key=args.sgdb_key, dry_run=args.dry_run)
+            run_phase1_prepare_battlenet(
+                paths,
+                state,
+                ui,
+                sgdb_api_key=args.sgdb_key,
+                use_latest=args.use_latest,
+                dry_run=args.dry_run,
+            )
         elif args.command == "phase2":
             run_phase2_setup_forever(
                 paths,
@@ -171,11 +193,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                 install_decky_input=not args.skip_decky_input,
                 decky_manager_id=args.decky_manager,
                 sgdb_api_key=args.sgdb_key,
+                use_latest=args.use_latest,
                 dry_run=args.dry_run,
             )
         elif args.command == "install-decky":
             mirrors = resolve_ordered_mirrors(paths, state, ui)
-            _, _, msg = install_decky_plugin(args.plugin_id, paths, mirrors)
+            manifest = load_effective_manifest(paths, mirrors)
+            _, _, msg = install_decky_plugin(
+                args.plugin_id,
+                paths,
+                mirrors,
+                manifest=manifest,
+                use_latest=args.use_latest,
+            )
             ui.info("Decky 插件安装完成", msg)
         elif args.command == "install-curseforge":
             appimage, desktop_file = install_curseforge_linux(paths)
@@ -281,7 +311,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             mirrors = resolve_ordered_mirrors(paths, state, ui)
             manifest = load_effective_manifest(paths, mirrors)
             report = install_profile_addons(
-                wow_dir, args.profile or state.profile_id, mirrors, paths.cache_dir, manifest=manifest, status_cb=ui.log
+                wow_dir,
+                args.profile or state.profile_id,
+                mirrors,
+                paths.cache_dir,
+                manifest=manifest,
+                use_latest=args.use_latest,
+                status_cb=ui.log,
             )
             ui.info("更新完成", f"已安装: {', '.join(report.installed_folders)}")
         elif args.command == "import-zip":

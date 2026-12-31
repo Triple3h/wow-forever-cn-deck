@@ -1,5 +1,6 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "pinned_at": "2026-12-31",
   "battlenet_cn": {
     "installer_urls": [
       "https://www.battlenet.com.cn/download/getInstaller?os=win&installer=Battle.net-Setup-CN.exe",
@@ -11,8 +12,12 @@
   },
   "proton_ge": {
     "repo": "GloriousEggroll/proton-ge-custom",
-    "asset_suffix": ".tar.gz",
-    "checksum_suffix": ".sha512sum"
+    "pinned_version": "GE-Proton11-20",
+    "pinned_url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-20/GE-Proton11-20-x86_64.tar.gz",
+    "pinned_filename": "GE-Proton11-20-x86_64.tar.gz",
+    "pinned_sha512_url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-20/GE-Proton11-20-x86_64.sha512sum",
+    "asset_suffix": "x86_64.tar.gz",
+    "checksum_suffix": "x86_64.sha512sum"
   },
   "curseforge_linux": {
     "download_url": "https://curseforge.overwolf.com/downloads/curseforge-latest-linux.zip",
@@ -24,8 +29,10 @@
       "name": "WoWDeck-Input（中文输入与背键语音转文字）",
       "repo": "iCodyYang/WoWDeck-Input",
       "source_type": "github_release",
-      "asset_pattern": "WoWDeck-Input.*\\.zip$",
-      "direct_zip_url": "",
+      "pinned_version": "v2.0.1",
+      "pinned_url": "https://github.com/iCodyYang/WoWDeck-Input/releases/download/v2.0.1/WoWDeck-Input-2.0.1.zip",
+      "pinned_filename": "WoWDeck-Input-2.0.1.zip",
+      "asset_pattern": "^WoWDeck-Input-[0-9.]+\\.zip$",
       "optional": false
     },
     "frostdeck": {
@@ -33,8 +40,10 @@
       "name": "FrostDeck（游戏模式管理战网与 CurseForge/GitHub 插件）",
       "repo": "cconroy11/FrostDeck",
       "source_type": "github_release",
-      "asset_pattern": "FrostDeck.*\\.zip$",
-      "direct_zip_url": "https://github.com/cconroy11/FrostDeck/releases/latest/download/FrostDeck.zip",
+      "pinned_version": "v1.1.0",
+      "pinned_url": "https://github.com/cconroy11/FrostDeck/releases/download/v1.1.0/FrostDeck.zip",
+      "pinned_filename": "FrostDeck-v1.1.0.zip",
+      "asset_pattern": "^FrostDeck.*\\.zip$",
       "optional": true
     },
     "wowdeck": {
@@ -42,8 +51,10 @@
       "name": "WoWDeck（游戏模式专精魔兽插件管理器）",
       "repo": "sigboe/wowdeck",
       "source_type": "github_release",
-      "asset_pattern": "WoWDeck.*\\.zip$",
-      "direct_zip_url": "https://github.com/sigboe/wowdeck/releases/latest/download/WoWDeck.zip",
+      "pinned_version": "v1.7.0",
+      "pinned_url": "https://github.com/sigboe/wowdeck/releases/download/v1.7.0/WoWDeck.zip",
+      "pinned_filename": "WoWDeck-v1.7.0.zip",
+      "asset_pattern": "^WoWDeck.*\\.zip$",
       "optional": true
     }
   },
@@ -53,7 +64,10 @@
       "name": "DeckForeverAddon（Steam Deck 画质与帧率档位预设）",
       "repo": "eliog/DeckForeverAddon",
       "source_type": "github_release_or_archive",
-      "asset_pattern": ".*\\.zip$",
+      "pinned_version": "v1.0.1",
+      "pinned_url": "https://github.com/eliog/DeckForeverAddon/releases/download/v1.0.1/DeckForever-v1.0.1-forever.zip",
+      "pinned_filename": "DeckForever-v1.0.1-forever.zip",
+      "asset_pattern": ".*forever.*\\.zip$",
       "fallback_addon_name": "DeckForeverAddon",
       "required": true
     },
@@ -62,6 +76,9 @@
       "name": "DeckUIForever（类 FF14 紧凑手柄模块化 UI）",
       "repo": "JonasAudren/DeckUIForever",
       "source_type": "github_release_or_archive",
+      "pinned_version": "0314342",
+      "pinned_url": "https://github.com/JonasAudren/DeckUIForever/archive/0314342ced24f4d8017a1911de71b058a171c1cb.zip",
+      "pinned_filename": "DeckUIForever-0314342.zip",
       "asset_pattern": ".*\\.zip$",
       "fallback_addon_name": "DeckUIForever",
       "required": true
@@ -71,7 +88,10 @@
       "name": "ConsolePort（经典深度手柄交互与动作条重构）",
       "repo": "seblindfors/ConsolePort",
       "source_type": "github_release_or_archive",
-      "asset_pattern": ".*\\.zip$",
+      "pinned_version": "3.3.22",
+      "pinned_url": "https://github.com/seblindfors/ConsolePort/releases/download/3.3.22/ConsolePort-3.3.22.zip",
+      "pinned_filename": "ConsolePort-3.3.22.zip",
+      "asset_pattern": "^ConsolePort-[0-9.]+\\.zip$",
       "fallback_addon_name": "ConsolePort",
       "required": true
     },

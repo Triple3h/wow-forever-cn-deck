@@ -75,7 +75,7 @@ class TestNewIntegrations(unittest.TestCase):
             paths = self._make_paths(root)
             (paths.decky_root / "plugins").mkdir(parents=True)
 
-            def fake_zip_download(plugin_id, p, mirrors):
+            def fake_zip_download(plugin_id, p, mirrors, **kwargs):
                 z = root / f"{plugin_id}.zip"
                 folder = "FrostDeck" if plugin_id == "frostdeck" else "WoWDeck"
                 with zipfile.ZipFile(z, "w") as zf:

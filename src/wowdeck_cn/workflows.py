@@ -103,6 +103,7 @@ def run_phase1_prepare_battlenet(
     ui: UIAdapter,
     *,
     sgdb_api_key: Optional[str] = None,
+    use_latest: bool = False,
     dry_run: bool = False,
 ) -> dict:
     """阶段一：准备 GE-Proton、下载国服战网、写入固定前缀快捷方式与手柄模板。"""
@@ -123,11 +124,13 @@ def run_phase1_prepare_battlenet(
         )
         return {"dry_run": True, "proton_name": proton_name}
 
-    ui.log("正在检测/安装最新 GE-Proton 兼容层...")
+    ui.log("正在检测/安装 GE-Proton 兼容层...")
     proton_name, newly_installed = ensure_ge_proton(
         paths,
         mirrors,
         repo=proton_cfg["repo"],
+        proton_cfg=proton_cfg,
+        use_latest=use_latest,
     )
     ui.log(f"GE-Proton 就绪: {proton_name}" + ("（新安装）" if newly_installed else "（已存在）"))
 
@@ -194,6 +197,7 @@ def run_phase2_setup_forever(
     install_decky_input: Optional[bool] = None,
     decky_manager_id: Optional[str] = None,
     sgdb_api_key: Optional[str] = None,
+    use_latest: bool = False,
     dry_run: bool = False,
 ) -> dict:
     """阶段二：自动定位 _forever_，一键装插件、注入画质/手柄布局、生成直进快捷方式与中文输入。"""
@@ -271,6 +275,7 @@ def run_phase2_setup_forever(
         mirrors,
         paths.cache_dir,
         manifest=manifest,
+        use_latest=use_latest,
         status_cb=ui.log,
     )
 
@@ -321,7 +326,7 @@ def run_phase2_setup_forever(
     if should_install_input:
         ui.log("正在下载/安装 WoWDeck-Input...")
         try:
-            _, _, msg = install_wowdeck_input(paths, mirrors)
+            _, _, msg = install_wowdeck_input(paths, mirrors, manifest=manifest, use_latest=use_latest)
             ui.log(msg)
             decky_msgs.append(msg)
         except Exception as exc:
@@ -343,7 +348,7 @@ def run_phase2_setup_forever(
     if chosen_mgr in ("frostdeck", "wowdeck"):
         ui.log(f"正在下载/安装 Decky 插件 {chosen_mgr} ...")
         try:
-            _, _, mgr_msg = install_decky_plugin(chosen_mgr, paths, mirrors)
+            _, _, mgr_msg = install_decky_plugin(chosen_mgr, paths, mirrors, manifest=manifest, use_latest=use_latest)
             ui.log(mgr_msg)
             decky_msgs.append(mgr_msg)
         except Exception as exc:

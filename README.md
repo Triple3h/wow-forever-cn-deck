@@ -88,6 +88,9 @@ python3 wowdeck-cn.py apply-artwork --sgdb-key <你的SteamGridDB_Key>
 # 导入任意本地插件 ZIP（自动识别多层嵌套 .toc）
 python3 wowdeck-cn.py import-zip ~/Downloads/OPie.zip
 
+# 查看内置固化的所有外部依赖/插件锁定版本（如需追新可全局加 --use-latest）
+python3 wowdeck-cn.py versions
+
 # 检查并一键远程更新工具箱本程序（自动走当前加速镜像并保留配置）
 python3 wowdeck-cn.py self-update
 python3 wowdeck-cn.py self-update --check-only

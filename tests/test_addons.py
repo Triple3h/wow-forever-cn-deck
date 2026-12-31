@@ -3,9 +3,14 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from wowdeck_cn.addons import install_addon_zip, load_addons_manifest
+from unittest.mock import patch
+
+from wowdeck_cn import __version__, get_repo_root
+from wowdeck_cn.addons import install_addon_zip, load_addons_manifest, resolve_addon_download
+from wowdeck_cn.decky import resolve_decky_plugin_download
 from wowdeck_cn.net import MirrorConfig, load_mirrors, rewrite_github_url
-from wowdeck_cn import get_repo_root
+from wowdeck_cn.steam import resolve_ge_proton_download
+from wowdeck_cn.updater import load_local_version_meta
 
 
 class TestAddonsAndMirrors(unittest.TestCase):
@@ -65,6 +70,34 @@ class TestAddonsAndMirrors(unittest.TestCase):
         self.assertGreaterEqual(len(mirrors), 3)
         self.assertTrue(probe_url.startswith("https://"))
         self.assertGreater(timeout, 0)
+
+    def test_all_external_dependencies_are_pinned_and_avoid_github_api(self):
+        addons = load_addons_manifest()
+        self.assertEqual(load_local_version_meta()["version"], __version__)
+
+        with patch("wowdeck_cn.steam.fetch_latest_github_release", side_effect=AssertionError("不应调用 GitHub API")), \
+             patch("wowdeck_cn.addons.fetch_latest_github_release", side_effect=AssertionError("不应调用 GitHub API")):
+            pg = addons["proton_ge"]
+            tag, tar_url, tar_name, sha_url = resolve_ge_proton_download(pg, use_latest=False)
+            self.assertEqual(tag, pg["pinned_version"])
+            self.assertIn("x86_64", tar_url)
+            self.assertNotIn("aarch64", tar_url)
+            self.assertTrue(tar_name.endswith("x86_64.tar.gz"))
+            self.assertIsNotNone(sha_url)
+
+            for aid in ("deck_forever_addon", "deck_ui_forever", "console_port"):
+                spec = addons["addons"][aid]
+                url, fname, ver = resolve_addon_download(spec, use_latest=False)
+                self.assertEqual(ver, spec["pinned_version"])
+                self.assertTrue(url.startswith("https://github.com/"))
+                self.assertTrue(fname.endswith(".zip"))
+
+            for pid in ("wowdeck_input", "frostdeck", "wowdeck"):
+                spec = addons["decky_plugins"][pid]
+                url, fname, ver = resolve_decky_plugin_download(spec, use_latest=False)
+                self.assertEqual(ver, spec["pinned_version"])
+                self.assertNotIn("-source.zip", url)
+                self.assertTrue(fname.endswith(".zip"))
 
 
 if __name__ == "__main__":
