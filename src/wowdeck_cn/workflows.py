@@ -48,6 +48,12 @@ from wowdeck_cn.remote_assist import (
     stop_remote_assist,
 )
 from wowdeck_cn.support import append_log, export_support_bundle
+from wowdeck_cn.updater import (
+    check_remote_version,
+    ensure_desktop_shortcuts,
+    is_newer_version,
+    perform_self_update,
+)
 from wowdeck_cn.presets import (
     GRAPHICS_PRESETS,
     apply_account_cvars,
@@ -420,7 +426,8 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 ("export_support", "一键导出远程排障日志包 (.tar.gz)", "自动脱敏汇总系统、诊断、插件与日志，便于远程定位问题"),
                 ("remote_assist", "远程协助隧道（临时反向 SSH）", "一键连回中转服务器，结束即断零残留"),
                 ("mirror", "切换 / 配置自定义镜像源", "自动测速，或接入自建 CDN / 反代加速地址与鉴权 Token"),
-                ("repair", "SteamOS 更新后一键修复", "重写快捷方式、重新绑定 Proton 与恢复手柄模板"),
+                ("self_update", "检查并一键更新工具箱本程序", "通过当前镜像源远程拉取最新版并自动刷新桌面快捷入口"),
+                ("repair", "SteamOS 更新后一键修复", "重写快捷方式、重新绑定 Proton、恢复手柄模板与桌面图标"),
                 ("decky_hint", "查看 Decky Loader 安装命令", "尚未装 Decky 插件商店时可查看官方一键命令"),
                 ("uninstall", "干净卸载工具配置", "移除快捷方式与脚本（默认安全保留游戏本体与备份）"),
             ],
@@ -674,7 +681,26 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                     state.mirror_id = picked_m
                     save_state(paths, state)
                     ui.info("已保存", f"下载镜像已切换为: {picked_m}")
+            elif choice == "self_update":
+                mirrors = resolve_ordered_mirrors(paths, state, ui)
+                ui.log("正在检查远端最新版本...")
+                info = check_remote_version(mirrors)
+                if not is_newer_version(info.version, __version__):
+                    ui.info("已是最新版本", f"当前版本 v{__version__} 已是最新（远端 v{info.version}）。")
+                else:
+                    notes_line = f"\n更新说明：{info.notes}" if info.notes else ""
+                    if ui.confirm(
+                        "发现工具箱新版本",
+                        f"当前版本：v{__version__}\n最新版本：v{info.version}{notes_line}\n\n"
+                        f"更新过程自动保留所有配置、镜像源与游戏数据，是否立即更新？",
+                        default=True,
+                    ):
+                        res = perform_self_update(paths, mirrors, remote_info=info)
+                        append_log(paths, f"工具箱自更新完成: v{__version__} -> v{info.version}")
+                        ui.info("工具箱更新完成", res["message"])
+                        break
             elif choice == "repair":
+                ensure_desktop_shortcuts(paths)
                 bnet_exe = find_battlenet_exe(paths, state)
                 protons = list_installed_ge_protons(paths)
                 proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")

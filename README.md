@@ -35,7 +35,7 @@
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/Triple3h/wow-forever-cn-deck/main/install.sh | WOWDECK_REPO=Triple3h/wow-forever-cn-deck bash
 ```
 
-运行后会自动在桌面生成 **「魔兽世界：无限（国服）工具箱」** 快捷图标，之后直接双击图标即可打开。
+运行后会自动在 **桌面** 与 **SteamOS 开始菜单** 生成 **「魔兽世界：无限（国服）工具箱」** 快捷图标；之后直接双击打开即可使用，并在主菜单里一键远程更新工具箱本身，无需再次敲安装命令。
 
 ### 方式二：本地克隆直接运行
 
@@ -87,6 +87,10 @@ python3 wowdeck-cn.py apply-artwork --sgdb-key <你的SteamGridDB_Key>
 
 # 导入任意本地插件 ZIP（自动识别多层嵌套 .toc）
 python3 wowdeck-cn.py import-zip ~/Downloads/OPie.zip
+
+# 检查并一键远程更新工具箱本程序（自动走当前加速镜像并保留配置）
+python3 wowdeck-cn.py self-update
+python3 wowdeck-cn.py self-update --check-only
 
 # 一键导出自动脱敏的远程排障日志包（发给远程技术支持排障）
 python3 wowdeck-cn.py export-support

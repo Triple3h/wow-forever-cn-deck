@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "repo": "Triple3h/wow-forever-cn-deck",
+  "branch": "main",
+  "notes": "新增工具箱内置一键远程自更新、桌面+开始菜单双入口、临时反向 SSH 远程协助、可插拔自定义镜像源与脱敏排障日志导出。"
+}

@@ -23,6 +23,7 @@ from wowdeck_cn.remote_assist import (
 )
 from wowdeck_cn.steam import list_installed_ge_protons
 from wowdeck_cn.support import append_log, export_support_bundle
+from wowdeck_cn.updater import check_remote_version, ensure_desktop_shortcuts, is_newer_version, perform_self_update
 from wowdeck_cn.maintenance import backup_wow_data, restore_wow_backup, uninstall_toolbox
 from wowdeck_cn.ui import create_ui
 from wowdeck_cn.workflows import (
@@ -126,6 +127,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     un = sub.add_parser("uninstall", help="清理快捷方式、模板与缓存")
     un.add_argument("--remove-prefix", action="store_true", help="同时删除 Proton 容器及其中游戏文件（高危）")
+
+    su = sub.add_parser("self-update", help="远程检查并一键更新工具箱本程序（自动保留所有配置与游戏数据）")
+    su.add_argument("--check-only", action="store_true", help="仅检查是否有新版本，不执行替换")
+    su.add_argument("--force", action="store_true", help="强制覆盖更新（即使版本号相同或位于开发目录）")
+    su.add_argument("--repo", default=None, help="自定义更新源 GitHub 仓库（默认 Triple3h/wow-forever-cn-deck）")
+    su.add_argument("--branch", default=None, help="自定义分支（默认 main）")
+    su.add_argument("--refresh-desktop", action="store_true", help="仅刷新桌面与开始菜单快捷入口")
 
     return parser
 
@@ -300,6 +308,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "uninstall":
             removed = uninstall_toolbox(paths, remove_prefix_and_game=args.remove_prefix)
             ui.info("卸载完成", "\n".join(removed) if removed else "无需清理")
+        elif args.command == "self-update":
+            if args.refresh_desktop:
+                written = ensure_desktop_shortcuts(paths)
+                ui.info("快捷入口已刷新", "\n".join(str(p) for p in written))
+                return 0
+            mirrors = resolve_ordered_mirrors(paths, state, ui)
+            if args.check_only:
+                info = check_remote_version(mirrors, repo=args.repo, branch=args.branch)
+                newer = is_newer_version(info.version, __version__)
+                status_text = f"发现新版本 v{info.version}！" if newer else "当前已是最新版本。"
+                ui.info("版本检查", f"本地: v{__version__} | 远端: v{info.version}\n{status_text}\n{info.notes}")
+            else:
+                res = perform_self_update(
+                    paths,
+                    mirrors,
+                    repo=args.repo,
+                    branch=args.branch,
+                    force=args.force,
+                )
+                ui.info("工具箱更新", res["message"])
         return 0
     except Exception as exc:
         append_log(paths, f"CLI 命令 [{args.command}] 失败: {exc}", level="ERROR")
