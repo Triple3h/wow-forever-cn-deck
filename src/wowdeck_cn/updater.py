@@ -116,13 +116,16 @@ def ensure_desktop_shortcuts(
     """
     target_dir = (install_dir or get_repo_root()).resolve()
     entry_script = target_dir / "wowdeck-cn.py"
+    icon_file = target_dir / "assets" / "icon.svg"
+    icon_value = str(icon_file) if icon_file.is_file() else "applications-games"
     desktop_content = (
         "[Desktop Entry]\n"
         "Name=魔兽世界：无限（国服）工具箱\n"
         "Comment=Steam Deck 战网、插件、布局、中文语音与一键更新管理\n"
         f'Exec=python3 "{entry_script}" --ui auto\n'
         f"Path={target_dir}\n"
-        "Icon=applications-games\n"
+        f"Icon={icon_value}\n"
+        "StartupWMClass=wow-forever-cn-deck\n"
         "Terminal=false\n"
         "Type=Application\n"
         "Categories=Game;Utility;\n"

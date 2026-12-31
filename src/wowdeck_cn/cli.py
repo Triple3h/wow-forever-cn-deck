@@ -12,7 +12,7 @@ from wowdeck_cn.addons import install_addon_zip, install_profile_addons, load_ad
 from wowdeck_cn.artwork import apply_shortcut_artwork
 from wowdeck_cn.curseforge import install_curseforge_linux
 from wowdeck_cn.decky import install_decky_plugin
-from wowdeck_cn.env import build_deck_paths, find_wow_forever_dir, load_state, save_state
+from wowdeck_cn.env import build_deck_paths, find_wow_forever_dir, has_desktop_session, load_state, save_state
 from wowdeck_cn.heybox import find_heybox_exe, register_heybox_shortcut
 from wowdeck_cn.mirrors import remove_custom_mirror, save_custom_mirror
 from wowdeck_cn.remote_assist import (
@@ -26,6 +26,7 @@ from wowdeck_cn.support import append_log, export_support_bundle
 from wowdeck_cn.updater import check_remote_version, ensure_desktop_shortcuts, is_newer_version, perform_self_update
 from wowdeck_cn.maintenance import backup_wow_data, restore_wow_backup, uninstall_toolbox
 from wowdeck_cn.ui import create_ui
+from wowdeck_cn.webui import run_web_ui
 from wowdeck_cn.workflows import (
     load_effective_manifest,
     resolve_ordered_mirrors,
@@ -44,10 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--ui",
-        choices=("auto", "zenity", "tui"),
+        choices=("auto", "web", "zenity", "tui"),
         default="auto",
-        help="交互模式：auto（桌面优先 Zenity，终端/SSH 回退 TUI）、zenity 或 tui",
+        help="交互模式：auto（桌面优先魔兽风独立 Web 窗口，SSH/终端回退 TUI）、web、zenity 或 tui",
     )
+    parser.add_argument("--web-port", type=int, default=0, help="指定本地 Web 启动器端口（默认 0 自动分配空闲端口）")
+    parser.add_argument("--no-browser", action="store_true", help="启动 Web 服务但不自动弹出窗口（便于调试或手动访问）")
+    parser.add_argument("--keep-alive", action="store_true", help="关闭窗口后保持本地 Web 服务运行不自动退出")
     parser.add_argument("--steam-root", type=Path, default=None, help="自定义 Steam 根目录（可选）")
     parser.add_argument("--game-base", type=Path, default=None, help="自定义固定容器根目录（默认 ~/Games/WoWForeverCN）")
     parser.add_argument("--mirror", default=None, help="指定镜像源 ID（auto / direct / ghfast / ghproxy_net / gh_llkk）")
@@ -151,8 +155,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.dry_run:
             save_state(paths, state)
 
+    # 图形桌面交互启动默认走魔兽世界风独立 Web 桌面启动器（SSH/终端自动回退 TUI）
+    if args.command is None and (args.ui == "web" or (args.ui == "auto" and has_desktop_session())):
+        return run_web_ui(
+            paths,
+            port=args.web_port,
+            open_browser=not args.no_browser,
+            keep_alive=args.keep_alive,
+        )
+
     # 非交互子命令默认使用 TUI 输出更清晰，除非用户显式指定 --ui zenity
-    effective_ui_mode = args.ui if (args.command is None or args.ui != "auto") else "tui"
+    effective_ui_mode = args.ui if (args.command is None or args.ui not in ("auto", "web")) else "tui"
     ui = create_ui(effective_ui_mode)
 
     try:

@@ -87,12 +87,18 @@ fi
 chmod +x "$INSTALL_DIR/wowdeck-cn.py" "$INSTALL_DIR/install.sh"
 
 # 创建 SteamOS 桌面与开始菜单快捷入口
+ICON_VALUE="applications-games"
+if [[ -f "$INSTALL_DIR/assets/icon.svg" ]]; then
+    ICON_VALUE="$INSTALL_DIR/assets/icon.svg"
+fi
+
 DESKTOP_CONTENT="[Desktop Entry]
 Name=魔兽世界：无限（国服）工具箱
 Comment=Steam Deck 战网、插件、布局、中文语音与一键更新管理
 Exec=python3 \"$INSTALL_DIR/wowdeck-cn.py\" --ui auto
 Path=$INSTALL_DIR
-Icon=applications-games
+Icon=$ICON_VALUE
+StartupWMClass=wow-forever-cn-deck
 Terminal=false
 Type=Application
 Categories=Game;Utility;"

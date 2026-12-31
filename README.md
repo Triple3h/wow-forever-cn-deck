@@ -2,7 +2,7 @@
 
 > 专为 **Steam Deck（SteamOS / Bazzite）×《魔兽世界：无限》（World of Warcraft: Forever）国服** 打造的一条龙自动安装、手柄 UI 布局与维护工具箱。
 
-本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash + Zenity）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与双模中文向导（桌面模式默认弹出图形界面，SSH / 终端自动切换中文菜单）。
+本项目采用 **零第三方依赖（SteamOS 原生 Python 3 + Bash）** 架构，不改动 SteamOS 只读根分区，提供国内 GitHub 镜像自动测速、防覆盖安全备份与三模中文界面（桌面模式默认弹出**魔兽世界风独立桌面启动器**，支持 macOS 本地预览，SSH / 终端自动切换中文交互菜单，亦保留 `--ui zenity` 向导）。
 
 ---
 
@@ -45,9 +45,11 @@ cd wow-forever-cn-deck
 bash install.sh
 ```
 
-> 仅需终端模式（例如通过 SSH 连上 Steam Deck 远程折腾）：
+> 仅需终端模式（例如通过 SSH 连上 Steam Deck 远程折腾），或显式指定桌面启动器 / Zenity 向导：
 > ```bash
-> python3 wowdeck-cn.py --ui tui
+> python3 wowdeck-cn.py --ui web     # 魔兽世界风独立桌面启动器（SteamOS / macOS 通用）
+> python3 wowdeck-cn.py --ui tui     # 纯终端中文交互菜单
+> python3 wowdeck-cn.py --ui zenity  # 经典 GTK 弹窗向导
 > ```
 
 ---

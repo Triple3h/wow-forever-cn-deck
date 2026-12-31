@@ -1,6 +1,6 @@
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
   "repo": "Triple3h/wow-forever-cn-deck",
   "branch": "main",
-  "notes": "全面固化外部依赖与插件稳定版本（GE-Proton11-20 x86_64、DeckForeverAddon v1.0.1、DeckUIForever 0314342、ConsolePort 3.3.22、WoWDeck-Input v2.0.1、FrostDeck v1.1.0、WoWDeck v1.7.0），修复 ARM 包与源码包误匹配，默认零 GitHub API 依赖。"
+  "notes": "新增零第三方依赖的魔兽世界风独立桌面启动器（--ui web，支持 SteamOS 独立窗口与 macOS 本地预览、回环令牌鉴权、SSE 实时日志、九宫格锻金边框与自定义 SVG 桌面徽记）。"
 }

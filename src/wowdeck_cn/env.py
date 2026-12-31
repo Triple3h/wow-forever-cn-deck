@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -274,6 +275,15 @@ def has_zenity() -> bool:
     return bool(shutil.which("zenity")) and bool(
         os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     ) and not bool(os.environ.get("SSH_CONNECTION"))
+
+
+def has_desktop_session() -> bool:
+    """判断当前是否处于本地图形桌面会话（支持 SteamOS 桌面与 macOS 本地预览，排除 SSH）。"""
+    if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+        return False
+    if sys.platform == "darwin":
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def linux_to_wine_path(path: Path, wine_drive_c: Path) -> str:

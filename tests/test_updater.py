@@ -52,8 +52,9 @@ class TestUpdater(unittest.TestCase):
             root = Path(tmp)
             paths = self._make_paths(root)
             install_dir = paths.home / ".local" / "share" / "wow-forever-cn-deck"
-            install_dir.mkdir(parents=True)
+            (install_dir / "assets").mkdir(parents=True)
             (install_dir / "wowdeck-cn.py").write_text("pass\n", encoding="utf-8")
+            (install_dir / "assets" / "icon.svg").write_text("<svg/>\n", encoding="utf-8")
 
             written = ensure_desktop_shortcuts(paths, install_dir=install_dir)
             self.assertEqual(len(written), 2)
@@ -63,6 +64,8 @@ class TestUpdater(unittest.TestCase):
                 text = p.read_text(encoding="utf-8")
                 self.assertIn("wowdeck-cn.py", text)
                 self.assertIn("魔兽世界：无限（国服）工具箱", text)
+                self.assertIn("assets/icon.svg", text)
+                self.assertIn("StartupWMClass=wow-forever-cn-deck", text)
 
     def test_perform_self_update_atomic_replace_and_refreshes_shortcuts(self):
         with tempfile.TemporaryDirectory() as tmp:

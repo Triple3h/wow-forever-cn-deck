@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7dc88"/>
+      <stop offset="38%" stop-color="#c99a3b"/>
+      <stop offset="72%" stop-color="#8b6220"/>
+      <stop offset="100%" stop-color="#e5be63"/>
+    </linearGradient>
+    <linearGradient id="goldInner" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#6b4b18"/>
+      <stop offset="50%" stop-color="#b88b32"/>
+      <stop offset="100%" stop-color="#f2cf75"/>
+    </linearGradient>
+    <radialGradient id="obsidianCore" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#1d3557"/>
+      <stop offset="55%" stop-color="#0d1729"/>
+      <stop offset="100%" stop-color="#070b14"/>
+    </radialGradient>
+    <radialGradient id="arcaneGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.88"/>
+      <stop offset="48%" stop-color="#0ea5e9" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bladeSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8e3a1"/>
+      <stop offset="48%" stop-color="#d4a648"/>
+      <stop offset="100%" stop-color="#875f1f"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer forged crest shield -->
+  <path d="M64 6 L112 22 L106 76 C103 98 86 113 64 122 C42 113 25 98 22 76 L16 22 Z"
+        fill="url(#goldRim)" stroke="#3d290c" stroke-width="2.5"/>
+
+  <!-- Recessed obsidian body -->
+  <path d="M64 14 L104 27.5 L99 74 C96.5 92.5 82.5 105.5 64 113.5 C45.5 105.5 31.5 92.5 29 74 L24 27.5 Z"
+        fill="url(#obsidianCore)" stroke="url(#goldInner)" stroke-width="2"/>
+
+  <!-- Arcane aura behind crest -->
+  <circle cx="64" cy="60" r="36" fill="url(#arcaneGlow)"/>
+
+  <!-- Runic ring -->
+  <circle cx="64" cy="60" r="29" fill="none" stroke="#38bdf8" stroke-opacity="0.48" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <circle cx="64" cy="60" r="24" fill="none" stroke="#c89b3c" stroke-opacity="0.55" stroke-width="1.2"/>
+
+  <!-- Stylized forged W / Infinity crest -->
+  <path d="M35 44 L45 44 L53 71 L64 46 L75 71 L83 44 L93 44 L79 84 L71 84 L64 65 L57 84 L49 84 Z"
+        fill="url(#bladeSteel)" stroke="#362409" stroke-width="1.8" stroke-linejoin="round"/>
+
+  <!-- Crown jewel & rivets -->
+  <polygon points="64,17 69,24 64,31 59,24" fill="#38bdf8" stroke="#f7dc88" stroke-width="1.4"/>
+  <circle cx="29" cy="31" r="2.6" fill="#f2cf75" stroke="#4a310d" stroke-width="1"/>
+  <circle cx="99" cy="31" r="2.6" fill="#f2cf75" stroke="#4a310d" stroke-width="1"/>
+  <circle cx="64" cy="107" r="2.6" fill="#f2cf75" stroke="#4a310d" stroke-width="1"/>
+</svg>
