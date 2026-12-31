@@ -1,11 +1,15 @@
 import io
+import json
+import os
 import stat
+import subprocess
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from wowdeck_cn import get_repo_root
 from wowdeck_cn.env import build_deck_paths
 from wowdeck_cn.updater import (
     RemoteVersionInfo,
@@ -119,6 +123,48 @@ class TestUpdater(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     perform_self_update(paths, [], install_dir=install_dir, remote_info=remote)
             self.assertEqual((install_dir / "wowdeck-cn.py").read_text(encoding="utf-8"), "# intact\n")
+
+    def test_install_sh_persists_custom_mirror_and_creates_desktop_shortcut(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            (home / "Desktop").mkdir(parents=True)
+            install_dir = root / "installed_app"
+            repo_root = get_repo_root()
+            env = dict(os.environ)
+            env.update(
+                {
+                    "HOME": str(home),
+                    "XDG_CONFIG_HOME": str(home / ".config"),
+                    "WOWDECK_INSTALL_DIR": str(install_dir),
+                    "WOWDECK_MIRROR_URL": "https://mirror.example.invalid/gh/",
+                    "WOWDECK_MIRROR_TOKEN": "tok_persist_test",
+                    "WOWDECK_MIRROR_NAME": "测试高速源",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(repo_root / "install.sh"), "--version"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            cfg_dir = home / ".config" / "wow-forever-cn-deck"
+            custom_file = cfg_dir / "custom_mirrors.json"
+            state_file = cfg_dir / "state.json"
+            self.assertTrue(custom_file.is_file())
+            self.assertTrue(state_file.is_file())
+            mirrors = json.loads(custom_file.read_text(encoding="utf-8"))["mirrors"]
+            self.assertEqual(mirrors[0]["github_prefix"], "https://mirror.example.invalid/gh/")
+            self.assertEqual(mirrors[0]["auth_token"], "tok_persist_test")
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            self.assertEqual(state["mirror_id"], "custom")
+            desktop_file = home / "Desktop" / "wow-forever-cn-deck.desktop"
+            self.assertTrue(desktop_file.is_file())
+            desktop_text = desktop_file.read_text(encoding="utf-8")
+            self.assertIn("assets/icon.svg", desktop_text)
+            self.assertIn("StartupWMClass=wow-forever-cn-deck", desktop_text)
 
 
 if __name__ == "__main__":

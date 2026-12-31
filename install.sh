@@ -86,6 +86,26 @@ fi
 
 chmod +x "$INSTALL_DIR/wowdeck-cn.py" "$INSTALL_DIR/install.sh"
 
+# 若安装时传入自定义加速源环境变量，自动持久化写入配置（后续双击图标自动沿用）
+if [[ -n "${WOWDECK_MIRROR_URL:-}" ]]; then
+    echo "-> 检测到自定义加速源，正在持久化保存配置..."
+    MIRROR_ARGS=(
+        set-mirror
+        --url "${WOWDECK_MIRROR_URL}"
+        --name "${WOWDECK_MIRROR_NAME:-自建加速源}"
+        --id "${WOWDECK_MIRROR_ID:-custom}"
+        --auth-header "${WOWDECK_MIRROR_AUTH_HEADER:-Authorization}"
+        --auth-scheme "${WOWDECK_MIRROR_AUTH_SCHEME:-Bearer}"
+    )
+    if [[ -n "${WOWDECK_MIRROR_TOKEN:-}" ]]; then
+        MIRROR_ARGS+=(--token "${WOWDECK_MIRROR_TOKEN}")
+    fi
+    if [[ -n "${WOWDECK_MANIFEST_URL:-}" ]]; then
+        MIRROR_ARGS+=(--manifest-url "${WOWDECK_MANIFEST_URL}")
+    fi
+    python3 "$INSTALL_DIR/wowdeck-cn.py" "${MIRROR_ARGS[@]}"
+fi
+
 # 创建 SteamOS 桌面与开始菜单快捷入口
 ICON_VALUE="applications-games"
 if [[ -f "$INSTALL_DIR/assets/icon.svg" ]]; then
