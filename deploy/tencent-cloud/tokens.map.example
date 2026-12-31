@@ -1,4 +1,0 @@
-# 格式："Bearer <Token>" 1;
-# 生产环境请复制为 tokens.map，或使用 ./manage_token.sh add 自动签发限时 Token（tokens.map 已被 git 忽略）
-# 示例：
-# "Bearer demo_replace_with_random_token" 1; # expire=2027-01-31 note=example
