@@ -112,11 +112,12 @@ def run_diagnostics(paths: DeckPaths, state: ToolState, inventory=None) -> List[
                        s.get("appid") == state.extra.get("bnet_appid") for s in shortcuts)
         has_wowf = any(shortcut_exe(s).name == "launch-wowf.bat" or
                        s.get("appid") == state.extra.get("wowf_appid") for s in shortcuts)
+        bnet_status = "已配置" if has_bnet else "沿用原启动方式" if bnet else "缺失"
         items.append(
             DiagnosticItem(
                 name="Steam 非 Steam 快捷方式",
                 ok=has_bnet or has_wowf,
-                detail=f"战网={'已配置' if has_bnet else '缺失'}，直进无限={'已配置' if has_wowf else '缺失'}",
+                detail=f"战网={bnet_status}，直进无限={'已配置' if has_wowf else '缺失'}",
             )
         )
     else:

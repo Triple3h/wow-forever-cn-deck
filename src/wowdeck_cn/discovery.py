@@ -58,9 +58,13 @@ def same_executable(left: Path, right: Path) -> bool:
     return left.resolve() == right.resolve()
 
 
+def launch_options(entry: dict) -> str:
+    return entry.get("LaunchOptions") or entry.get("launchoptions", "")
+
+
 def shortcut_prefix(entry: dict) -> Optional[Path]:
     try:
-        for arg in shlex.split(entry.get("LaunchOptions", "")):
+        for arg in shlex.split(launch_options(entry)):
             if arg.startswith("STEAM_COMPAT_DATA_PATH="):
                 value = Path(arg.split("=", 1)[1]).expanduser()
                 if value.is_absolute():
@@ -71,10 +75,39 @@ def shortcut_prefix(entry: dict) -> Optional[Path]:
 
 
 def proton_root(path: Path) -> Optional[Path]:
-    for parent in path.absolute().parents:
-        if parent.name == "drive_c" and parent.parent.name == "pfx":
-            return parent.parent.parent
+    # BattleNet_drive_c 等目录可能是玩家指向 Proton 虚拟 C 盘的链接。
+    for candidate in (path.absolute(), path.resolve()):
+        for parent in candidate.parents:
+            if parent.name == "drive_c" and parent.parent.name == "pfx":
+                return parent.parent.parent
     return None
+
+
+def launcher_entries(paths: DeckPaths, exe: Path):
+    """只取普通启动入口，其他游戏的 --exec 入口可能有自己的容器。"""
+    if paths.shortcuts_vdf:
+        for entry in read_shortcuts_vdf(paths.shortcuts_vdf):
+            if (entry.get("appid") and "--exec" not in launch_options(entry).lower()
+                    and same_executable(shortcut_exe(entry), exe)):
+                yield entry
+
+
+def entry_prefix(paths: DeckPaths, entry: dict) -> Optional[Path]:
+    explicit = shortcut_prefix(entry)
+    if explicit:
+        return explicit if (explicit / "pfx/drive_c").is_dir() else None
+    if "STEAM_COMPAT_DATA_PATH=" in launch_options(entry):
+        return None  # 不执行或猜测包含变量、引号不完整等自定义启动命令。
+    # Steam 按快捷方式 AppID 分配容器，程序文件本身可能位于另一个容器。
+    if entry.get("appid"):
+        candidates = set()
+        for root in libraries(paths):
+            prefix = root / "steamapps/compatdata" / str(entry["appid"])
+            if (prefix / "pfx/drive_c").is_dir():
+                candidates.add(prefix.resolve())
+        if candidates:
+            return candidates.pop() if len(candidates) == 1 else None
+    return proton_root(shortcut_exe(entry))
 
 
 def mode_paths(paths: DeckPaths, state: Optional[ToolState]) -> DeckPaths:
@@ -90,22 +123,13 @@ def for_exe(paths: DeckPaths, exe: Path) -> DeckPaths:
     """外部容器仅作为启动上下文，缓存、备份与卸载路径始终独立。"""
     if paths.compat_data == paths.game_base_dir / "isolated/pfx":
         return paths
-    prefix = proton_root(exe)
-    if paths.shortcuts_vdf:
-        for entry in read_shortcuts_vdf(paths.shortcuts_vdf):
-            if not same_executable(shortcut_exe(entry), exe):
-                continue
-            explicit = shortcut_prefix(entry)
-            if explicit and (explicit / "pfx/drive_c").is_dir():
-                prefix = explicit
-                break
-            if not prefix and entry.get("appid"):
-                for root in libraries(paths):
-                    inferred = root / "steamapps/compatdata" / str(entry["appid"])
-                    if (inferred / "pfx/drive_c").is_dir():
-                        prefix = inferred
-                        break
-    return replace(paths, compat_data=prefix) if prefix else paths
+    prefixes = {entry_prefix(paths, entry) for entry in launcher_entries(paths, exe)}
+    if not prefixes:
+        prefix = proton_root(exe)
+    else:
+        # 同一个程序可由多个 Steam 入口在不同容器里启动，不能按 VDF 顺序猜。
+        prefix = prefixes.pop() if len(prefixes) == 1 else None
+    return replace(paths, compat_data=prefix)
 
 
 def valid_game(path: Path) -> bool:
@@ -144,6 +168,7 @@ def scan(paths: DeckPaths, state: Optional[ToolState] = None) -> Inventory:
     drives = [paths.wine_drive_c, paths.prefix_dir / "drive_c"]
     roots = []
     if not isolated:
+        drives.append(paths.home / "BitOfJoy/BattleNet_drive_c")
         roots.extend((paths.game_base_dir, paths.home / "Games", paths.home / "myGame"))
         for lib in libraries(paths):
             roots.extend((lib, lib / "Games", lib / "steamapps/common"))

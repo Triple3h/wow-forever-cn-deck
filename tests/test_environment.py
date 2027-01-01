@@ -10,8 +10,8 @@ from wowdeck_cn.cli import main as cli_main
 from wowdeck_cn.discovery import choose_environment, for_exe, mode_paths, scan, target_game
 from wowdeck_cn.env import ToolState, build_deck_paths, find_battlenet_exe, find_wow_forever_dir, load_state
 from wowdeck_cn.heybox import find_heybox_exe
-from wowdeck_cn.maintenance import list_backups, uninstall_toolbox
-from wowdeck_cn.steam import SHORTCUT_BNET_NAME, register_battlenet_shortcut
+from wowdeck_cn.maintenance import list_backups, run_diagnostics, uninstall_toolbox
+from wowdeck_cn.steam import SHORTCUT_BNET_NAME, register_battlenet_shortcut, register_direct_launch_shortcut
 from wowdeck_cn.vdf import make_shortcut_entry, read_shortcuts_vdf, set_compat_tool_mapping, write_shortcuts_vdf
 from wowdeck_cn.webui import build_state_snapshot, dispatch_action
 from wowdeck_cn.workflows import mount_heybox, run_phase1_prepare_battlenet, run_phase2_setup_forever
@@ -185,6 +185,146 @@ class TestExistingEnvironment(unittest.TestCase):
         write_shortcuts_vdf(self.paths.shortcuts_vdf, [old])
         self.assertIn(custom, scan(self.paths).bnet)
         self.assertEqual(for_exe(self.paths, custom).prefix_dir, custom_prefix)
+
+    def test_existing_container_without_steam_launcher_adds_only_wow(self):
+        self.state.extra["bnet_appid"] = 999
+        result = run_phase1_prepare_battlenet(self.paths, self.state, self.ui)
+        self.assertIsNone(result["appid"])
+        self.assertNotIn("bnet_appid", self.state.extra)
+        self.assertFalse(self.paths.shortcuts_vdf.exists())
+        self.assertFalse(self.paths.steam_config_vdf.exists())
+        first = self.configure(self.state)
+        self.assertTrue(first["direct_appid"])
+        self.assertEqual(self.configure(self.state)["direct_appid"], first["direct_appid"])
+        with patch("wowdeck_cn.workflows.ensure_desktop_shortcuts"):
+            dispatch_action(self.paths, "repair", {}, False, self.ui)
+        direct, = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        self.assertEqual(direct["appid"], first["direct_appid"])
+        self.assertIn("launch-wowf.bat", direct["Exe"])
+        self.assertIn(str(self.prefix), direct["LaunchOptions"])
+        self.assertNotIn("bnet_appid", load_state(self.paths).extra)
+        self.assert_covers(direct["appid"], "wow_forever")
+        checks = {item.name: item for item in run_diagnostics(self.paths, self.state)}
+        shortcuts = checks["Steam 非 Steam 快捷方式"]
+        self.assertTrue(shortcuts.ok)
+        self.assertIn("沿用原启动方式", shortcuts.detail)
+
+    def test_repair_existing_container_does_not_add_bnet_even_without_game(self):
+        other = self.shortcut(self.touch(self.home / "BitOfJoy/start.sh"), "BattleNet")
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [other])
+        (self.wow / "Wow.exe").unlink()
+        with patch("wowdeck_cn.workflows.ensure_desktop_shortcuts"):
+            dispatch_action(self.paths, "repair", {}, False, self.ui)
+            self.assertEqual(read_shortcuts_vdf(self.paths.shortcuts_vdf), [other])
+            self.touch(self.wow / "Wow.exe")
+            dispatch_action(self.paths, "repair", {}, False, self.ui)
+        original, direct = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        self.assertEqual(original, other)
+        self.assertIn("launch-wowf.bat", direct["Exe"])
+        self.assertNotIn("bnet_appid", load_state(self.paths).extra)
+
+    def test_lgc_original_appid_wins_over_exe_location_and_other_products(self):
+        drive = self.home / "BitOfJoy/BattleNet_drive_c"
+        drive.parent.mkdir()
+        drive.symlink_to(self.prefix / "pfx/drive_c", target_is_directory=True)
+        alias = drive / self.bnet.relative_to(self.prefix / "pfx/drive_c")
+        original = self.shortcut(alias, "BattleNet")
+        other = self.shortcut(alias, "其他游戏", f'STEAM_COMPAT_DATA_PATH="{self.prefix}" %command% --exec="launch WoW"')
+        active = self.paths.steam_root / "steamapps/compatdata" / str(original["appid"])
+        (active / "pfx/drive_c").mkdir(parents=True)
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [other, original])
+        set_compat_tool_mapping(self.paths.steam_config_vdf, original["appid"], "LGC-Proton")
+        state = choose_environment(self.paths, self.state, "reuse", bnet=alias, wow=self.wow)
+        self.assertEqual(for_exe(self.paths, Path(state.battlenet_exe)).prefix_dir, active)
+        self.configure(state)
+        first, second, direct = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        self.assertEqual([first, second], [other, original])
+        self.assertEqual(state.extra["bnet_appid"], original["appid"])
+        self.assertIn(f'STEAM_COMPAT_DATA_PATH="{active}"', direct["LaunchOptions"])
+        self.assertEqual(self.paths.steam_config_vdf.read_text().count("LGC-Proton"), 2)
+
+    def test_lgc_drive_alias_without_appid_folder(self):
+        drive = self.home / "BitOfJoy/BattleNet_drive_c"
+        drive.parent.mkdir()
+        drive.symlink_to(self.prefix / "pfx/drive_c", target_is_directory=True)
+        alias = drive / self.bnet.relative_to(self.prefix / "pfx/drive_c")
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [self.shortcut(alias, "BattleNet")])
+        self.assertEqual(for_exe(self.paths, alias).prefix_dir, self.prefix)
+        self.configure(self.state)
+        original, direct = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        self.assertIn(str(self.prefix), direct["LaunchOptions"])
+        self.assertIn(r'C:\Program Files (x86)\Battle.net\Battle.net.exe',
+                      Path(direct["Exe"].strip('"')).read_text())
+        self.assertFalse(self.paths.prefix_dir.exists())
+
+    def test_lgc_unresolved_drive_keeps_original_only(self):
+        base = self.home / "BitOfJoy/BattleNet_drive_c/Program Files (x86)"
+        exe = self.touch(base / "Battle.net/Battle.net.exe")
+        game = self.touch(base / "World of Warcraft/_forever_/WowF.exe").parent
+        old = self.shortcut(exe, "BattleNet")
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [old])
+        self.assertIn(game, scan(self.paths).wow)
+        state = choose_environment(self.paths, self.state, "reuse", bnet=exe, wow=game)
+        self.assertIsNone(self.configure(state)["direct_appid"])
+        with patch("wowdeck_cn.workflows.ensure_desktop_shortcuts"):
+            dispatch_action(self.paths, "repair", {}, False, self.ui)
+        self.assertEqual(read_shortcuts_vdf(self.paths.shortcuts_vdf), [old])
+        self.assertFalse(self.paths.prefix_dir.exists())
+        self.assertNotIn("wowf_appid", load_state(self.paths).extra)
+
+    def test_repair_retargets_only_unchanged_toolbox_direct_entry(self):
+        old_id, old_script = register_direct_launch_shortcut(self.paths, self.bnet, "GE-Proton", game=self.wow)
+        direct, = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        direct = {key.lower(): value for key, value in direct.items()}
+        drive = self.home / "BitOfJoy/BattleNet_drive_c"
+        drive.parent.mkdir()
+        drive.symlink_to(self.prefix / "pfx/drive_c", target_is_directory=True)
+        alias = drive / self.bnet.relative_to(self.prefix / "pfx/drive_c")
+        original = self.shortcut(alias, "BattleNet")
+        active = self.paths.steam_root / "steamapps/compatdata" / str(original["appid"])
+        (active / "pfx/drive_c").mkdir(parents=True)
+        cover = self.touch(self.paths.grid_dir / f"{old_id}p.png", "my cover")
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [original, direct])
+        with patch("wowdeck_cn.workflows.ensure_desktop_shortcuts"):
+            for _ in range(2):
+                dispatch_action(self.paths, "repair", {}, False, self.ui)
+                kept, repaired = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+                self.assertEqual(kept, original)
+                self.assertEqual(repaired["appid"], old_id)
+                self.assertIn(str(active), repaired["launchoptions"])
+                self.assertNotIn(str(old_script), repaired["exe"])
+                self.assertTrue(Path(repaired["exe"].strip('"')).is_file())
+                self.assertNotIn("Exe", repaired)
+                self.assertEqual(cover.read_text(), "my cover")
+        uninstall_toolbox(self.paths)
+        self.assertEqual(read_shortcuts_vdf(self.paths.shortcuts_vdf), [original])
+
+    def test_conflicting_or_unmounted_launcher_prefix_does_not_guess(self):
+        first = self.shortcut(self.bnet, "BattleNet")
+        another = self.home / "Another Prefix"
+        second = self.shortcut(self.bnet, "第二入口", f'STEAM_COMPAT_DATA_PATH="{another}" %command%')
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [second])
+        self.assertIsNone(for_exe(self.paths, self.bnet).compat_data)
+        (another / "pfx/drive_c").mkdir(parents=True)
+        for entries in ([first, second], [second, first]):
+            write_shortcuts_vdf(self.paths.shortcuts_vdf, entries)
+            self.assertIsNone(for_exe(self.paths, self.bnet).compat_data)
+            self.assertIsNone(self.configure(self.state)["direct_appid"])
+            self.assertEqual(read_shortcuts_vdf(self.paths.shortcuts_vdf), entries)
+
+    def test_repair_preserves_custom_direct_options(self):
+        register_direct_launch_shortcut(self.paths, self.bnet, "GE-Proton", game=self.wow)
+        custom, = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        custom["LaunchOptions"] += " --custom"
+        original = self.shortcut(self.bnet, "BattleNet")
+        active = self.paths.steam_root / "steamapps/compatdata" / str(original["appid"])
+        (active / "pfx/drive_c").mkdir(parents=True)
+        write_shortcuts_vdf(self.paths.shortcuts_vdf, [original, custom])
+        with patch("wowdeck_cn.workflows.ensure_desktop_shortcuts"):
+            dispatch_action(self.paths, "repair", {}, False, self.ui)
+        kept, unchanged, new = read_shortcuts_vdf(self.paths.shortcuts_vdf)
+        self.assertEqual([kept, unchanged], [original, custom])
+        self.assertIn(str(active), new["LaunchOptions"])
 
     def test_same_name_different_target_survives_uninstall(self):
         old = self.shortcut(self.home / "user.exe", SHORTCUT_BNET_NAME)

@@ -328,7 +328,7 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
         },
         "paths": {
             "game_base_dir": str(paths.game_base_dir),
-            "prefix_dir": str(active.prefix_dir),
+            "prefix_dir": "容器待确认，请使用原战网入口" if bnet and not active.compat_data else str(active.prefix_dir),
             "steam_root": str(paths.steam_root),
         },
         "state": state.to_dict(),

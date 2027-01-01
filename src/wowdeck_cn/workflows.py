@@ -14,7 +14,7 @@ from wowdeck_cn.addons import (
 )
 from wowdeck_cn.artwork import apply_shortcut_artwork
 from wowdeck_cn.curseforge import install_curseforge_linux
-from wowdeck_cn.discovery import MODES, choose_environment, for_exe, mode_paths, scan, target_game
+from wowdeck_cn.discovery import BNET_NAMES, MODES, choose_environment, for_exe, mode_paths, scan, target_game
 from wowdeck_cn.decky import check_decky_status, DECKY_INSTALL_CMD, install_decky_plugin, install_wowdeck_input
 from wowdeck_cn.heybox import (
     HEYBOX_DOWNLOAD_PAGE,
@@ -152,6 +152,21 @@ def save_environment(paths, state, ui):
     save_state(paths, state)
 
 
+UNKNOWN_BNET_PREFIX = "无法确认原战网的 Proton 容器，已保留原启动方式。请从原战网入口启动《无限》。"
+
+
+def _sync_battlenet_entry(paths, state, exe, proton_name, region_flag="--setregion=CN"):
+    """只有首次准备安装器时才新增战网入口。复用时允许没有独立的战网 AppID。"""
+    appid = register_battlenet_shortcut(
+        paths, exe, proton_name, region_flag, allow_create=exe.name.lower() not in BNET_NAMES,
+    )
+    if appid is None:
+        state.extra.pop("bnet_appid", None)
+        return {}
+    state.extra["bnet_appid"] = appid
+    return {appid: "battlenet"}
+
+
 def run_phase1_prepare_battlenet(
     paths: DeckPaths,
     state: ToolState,
@@ -172,6 +187,9 @@ def run_phase1_prepare_battlenet(
     if existing_bnet:
         paths = for_exe(paths, existing_bnet)
         proton_name = original_proton(paths, existing_bnet, proton_name)
+        if not paths.compat_data:
+            ui.info("保留原战网入口", UNKNOWN_BNET_PREFIX + " 可直接配置手柄和插件。")
+            return {"dry_run": dry_run, "prefix": None, "exe": str(existing_bnet)}
     if dry_run:
         ui.info("阶段一预演", f"兼容层：{proton_name if existing_bnet or installed else '安装 GE-Proton'}\n"
                 f"容器：{paths.prefix_dir}\n战网：{existing_bnet or '准备安装器'}\n游戏：{game or '待定位'}")
@@ -188,22 +206,17 @@ def run_phase1_prepare_battlenet(
             proton_name, _ = ensure_ge_proton(paths, mirrors, repo=proton_cfg["repo"],
                                               proton_cfg=proton_cfg, use_latest=use_latest)
         target_exe = download_battlenet_cn_installer(paths, manifest["battlenet_cn"]["installer_urls"])
-    bnet_cfg = manifest["battlenet_cn"]
-    ui.log("检查 Steam 快捷方式，仅补齐缺失入口...")
-    appid = register_battlenet_shortcut(
-        paths,
-        target_exe,
-        proton_name,
-        region_flag=bnet_cfg["region_flag"],
+    registered = _sync_battlenet_entry(
+        paths, state, target_exe, proton_name, manifest["battlenet_cn"]["region_flag"],
     )
+    appid = state.extra.get("bnet_appid")
 
     templates = install_controller_template(paths)
     ui.log(f"已安装 Steam Input 手柄模板（{len(templates)} 处）")
 
     sync_steam_artwork(paths, state, ui.log, bnet=existing_bnet, game=game,
-                       registered={appid: "battlenet"}, sgdb_api_key=sgdb_api_key)
+                       registered=registered, sgdb_api_key=sgdb_api_key)
 
-    state.extra["bnet_appid"] = appid
     state.proton_name = proton_name
     state.game_base_dir = str(paths.game_base_dir)
     if sgdb_api_key:
@@ -220,8 +233,10 @@ def run_phase1_prepare_battlenet(
         hint = "发现多份《无限》，请在「已有环境」中选择游戏目录。"
     else:
         hint = "请在战网安装《无限》，已有游戏可使用定位游戏功能。"
+    launch_hint = ("请沿用原来的战网启动方式。配置手柄时只补《无限》直进入口。" if existing_bnet
+                   else f"重启 Steam 后打开国服战网（AppID {appid}）。")
     next_steps = (f"兼容层：{proton_name}\n容器：{paths.prefix_dir}\n"
-                  f"请使用原有入口或重启 Steam 后打开战网（AppID {appid}）。\n{hint}\n"
+                  f"{launch_hint}\n{hint}\n"
                   "随后可直接配置手柄和插件。")
     ui.info("阶段一完成", next_steps)
     return {"appid": appid, "proton_name": proton_name, "exe": str(target_exe)}
@@ -287,7 +302,7 @@ def run_phase2_setup_forever(
             f"插件套餐: {chosen_profile}\n"
             f"画质档位: {chosen_preset}\n"
             f"先备份，再{'覆盖同名插件并应用预设' if overwrite else '补齐缺失插件、保留已有配置'}。"
-            f"{'使用原启动方式' if addons_only or not bnet_exe else '复用容器 ' + str(paths.prefix_dir)}",
+            f"{'使用原启动方式' if not bnet_exe or not paths.compat_data else '复用容器 ' + str(paths.prefix_dir)}",
         )
         return {
             "dry_run": True,
@@ -328,10 +343,10 @@ def run_phase2_setup_forever(
     proton_name = state.proton_name or (protons[0] if protons else "proton_experimental")
     direct_appid: Optional[int] = None
     registered = {}
-    if bnet_exe and paths.shortcuts_vdf:
+    if bnet_exe and paths.shortcuts_vdf and paths.compat_data:
         proton_name = original_proton(paths, bnet_exe, proton_name)
-        ui.log(f"复用战网 {bnet_exe}，检查战网和游戏入口...")
-        bnet_appid = register_battlenet_shortcut(paths, bnet_exe, proton_name, region_flag=bnet_cfg["region_flag"])
+        ui.log(f"复用战网 {bnet_exe}，只补《无限》直进入口。")
+        registered = _sync_battlenet_entry(paths, state, bnet_exe, proton_name, bnet_cfg["region_flag"])
         direct_appid, launch_bat = register_direct_launch_shortcut(
             paths,
             bnet_exe,
@@ -340,11 +355,11 @@ def run_phase2_setup_forever(
             game=wow_dir,
         )
         ui.log(f"直进脚本已生成: {launch_bat}（AppID={direct_appid}）")
-        registered = {bnet_appid: "battlenet", direct_appid: "wow_forever"}
-        state.extra.update(bnet_appid=bnet_appid, wowf_appid=direct_appid)
+        registered[direct_appid] = "wow_forever"
+        state.extra["wowf_appid"] = direct_appid
         state.battlenet_exe = str(bnet_exe)
     else:
-        ui.log("保留原启动方式，已跳过直进快捷方式生成。")
+        ui.log(UNKNOWN_BNET_PREFIX if bnet_exe and not paths.compat_data else "保留原启动方式，已跳过直进快捷方式生成。")
         state.extra.pop("wowf_appid", None)
 
     sync_steam_artwork(paths, state, ui.log, bnet=bnet_exe, game=wow_dir,
@@ -418,6 +433,8 @@ def run_phase2_setup_forever(
     ]
     if direct_appid:
         lines.append(f"• Steam 游戏入口 AppID：{direct_appid}")
+    elif bnet_exe and not paths.compat_data:
+        lines.append(UNKNOWN_BNET_PREFIX)
     if report.failed_addons:
         lines.append("\n[部分插件下载失败，可在维护菜单切换镜像后重试]")
         for name, err in report.failed_addons.items():
@@ -492,12 +509,14 @@ def repair_shortcuts(paths, state, ui):
     exe = find_battlenet_exe(paths, state, strict=True)
     if not exe:
         raise FileNotFoundError("请先选择战网。")
+    paths = for_exe(paths, exe)
+    if not paths.compat_data:
+        ui.info("保留原战网入口", UNKNOWN_BNET_PREFIX)
+        return
     game = find_wow_forever_dir(paths, state)
     proton = original_proton(paths, exe, state.proton_name or next(iter(list_installed_ge_protons(paths)), "proton_experimental"))
     ensure_desktop_shortcuts(paths)
-    b_id = register_battlenet_shortcut(paths, exe, proton)
-    state.extra["bnet_appid"] = b_id
-    registered = {b_id: "battlenet"}
+    registered = _sync_battlenet_entry(paths, state, exe, proton)
     if game:
         w_id, _ = register_direct_launch_shortcut(paths, exe, proton, game=game)
         state.extra["wowf_appid"] = w_id
@@ -578,7 +597,7 @@ def run_interactive_main(paths: DeckPaths, state: ToolState, ui: UIAdapter) -> N
                 state = environment_menu(paths, state, ui)
             elif choice == "phase1":
                 run_phase1_prepare_battlenet(paths, state, ui)
-                if ui.confirm("重启 Steam", "是否现在关闭 Steam（重新打开后即可看到国服战网快捷方式）？", default=False):
+                if ui.confirm("重启 Steam", "是否现在关闭 Steam？重新打开后可查看游戏库。", default=False):
                     restart_steam_safely()
             elif choice == "phase2":
                 policy = ui.choose("配置范围", "先备份已有 AddOns 与 WTF，取消则不执行。", [

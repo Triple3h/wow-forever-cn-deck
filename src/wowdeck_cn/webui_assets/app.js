@@ -259,7 +259,7 @@
     function toggleMode() {
       const mode = $("envMode").value;
       $("envHint").textContent = {
-        reuse: "保留原容器和启动参数，自动补齐战网和《无限》的 Steam 库封面。",
+        reuse: "沿用已有战网和启动参数，配置手柄时只补《无限》直进入口。",
         addons: "保留原启动方式，仅给已有的《无限》入口补图，跳过战网和 Decky。",
         isolated: "单独使用 " + paths.game_base_dir + "/isolated/pfx，忽略其他安装。",
       }[mode];
@@ -299,7 +299,7 @@
     $("pane1Prefix").textContent = data.paths.prefix_dir;
     const mode = data.environment.mode;
     $("btnEnvironment").textContent = mode === "reuse" ? "已有环境" : "已有环境 · " + (mode === "addons" ? "仅配置" : "独立");
-    $("btnRunStep1").textContent = data.detected.battlenet_exe ? "复用战网，补齐缺失入口" : "准备国服战网";
+    $("btnRunStep1").textContent = data.detected.battlenet_exe ? "复用已有战网" : "准备国服战网";
     $("btnRunStep3").textContent = "配置手柄和插件";
     $("pane2Detected").textContent = "安装完成后请重新检测。";
 
@@ -391,7 +391,7 @@
       $("pane1State").textContent = "已找到战网";
       if (!hasWow) {
         $("heroTitle").textContent = "已找到战网，沿用现有容器";
-        $("heroDesc").textContent = "检查 Steam 入口和手柄模板，已有设置将保留。";
+        $("heroDesc").textContent = "请用原来的战网入口定位或下载《无限》，无需新建战网入口。";
         $("btnHeroPrimary").textContent = "复用战网";
       }
     }
@@ -511,7 +511,7 @@
   $("btnStep2Restart").addEventListener("click", () => {
     openModal({
       title: "重启 Steam 去下载游戏",
-      html: `<div class="m-msg">将安全关闭 Steam。重新打开 Steam 后，在游戏库运行“国服战网 (Battle.net CN)”登录并安装《魔兽世界：无限》。</div>`,
+      html: `<div class="m-msg">将安全关闭 Steam。重新打开 Steam 后，${app.data.detected.battlenet_exe ? "沿用原来的战网启动方式" : "在游戏库运行“国服战网 (Battle.net CN)”"}，登录并定位或下载《无限》。</div>`,
       buttons: [
         { label: "取消", onClick: closeModal },
         {
@@ -544,7 +544,7 @@
       title: "确认配置范围",
       html: `<div class="env-hint">${escapeHtml(path || "预演目录")}</div>
         <p>先备份 AddOns 和 WTF，默认仅补齐缺失插件、手柄模板和缺失的 Config.wtf。</p>
-        <p>${addonsOnly ? "保留原启动方式，跳过 Decky。" : "补齐缺失的 Steam 入口、封面与中文输入插件。请先退出 Steam 和游戏。"}</p>
+        <p>${addonsOnly ? "保留原启动方式，跳过 Decky。" : "确认原容器后只补《无限》直进入口，不新增战网入口。还会补齐封面和中文输入插件，请先退出 Steam 和游戏。"}</p>
         <label><input type="checkbox" id="overwriteExisting"> 替换同名插件，应用画质和账号预设</label>`,
       buttons: [
         { label: "取消", onClick: closeModal },
