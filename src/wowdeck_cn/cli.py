@@ -177,6 +177,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 port=args.web_port,
                 open_window=not args.no_browser,
                 keep_alive=args.keep_alive,
+                dry_run=args.dry_run,
             )
         except WindowUnavailable as exc:
             append_log(paths, str(exc), level="WARN")

@@ -46,6 +46,8 @@
     userPickedStep: false,
     dryRun: false,
     jobRunning: false,
+    pendingUpdate: null,
+    manualUpdateOpened: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -127,6 +129,8 @@
 
   function closeModal() {
     $("modalBackdrop").classList.remove("open");
+    // 保存表单等按钮会先关窗再发起任务，等本次点击处理结束后再判断。
+    queueMicrotask(showPendingUpdate);
   }
 
   $("modalCloseX").addEventListener("click", closeModal);
@@ -171,6 +175,7 @@
 
   function setJobState(running, title = "", stepText = "") {
     app.jobRunning = running;
+    if (!running) queueMicrotask(showPendingUpdate);
     $("jobBar").classList.toggle("active", running);
     if (title) $("jobBarTitle").textContent = title;
     if (stepText) $("jobBarStep").textContent = stepText;
@@ -473,6 +478,7 @@
   $("btnDryRunToggle").addEventListener("click", () => {
     app.dryRun = !app.dryRun;
     syncDryRunUI();
+    if (!app.dryRun) showPendingUpdate();
     showToast(app.dryRun ? "已开启模拟预览，所有操作均不改动本机文件" : "已切回正式模式");
   });
   $("btnOpenLogs").addEventListener("click", () => $("logSheet").classList.toggle("open"));
@@ -566,7 +572,41 @@
   });
   $("btnQuickRepair").addEventListener("click", () => runAction("repair", {}, "系统更新修复"));
   $("btnQuickSupport").addEventListener("click", () => runAction("export_support", {}, "导出脱敏排障包"));
+
+  async function checkStartupUpdate() {
+    try {
+      const { update } = await apiGet("/api/startup-update");
+      if (!update || app.manualUpdateOpened) return;
+      app.pendingUpdate = update;
+      showPendingUpdate();
+    } catch (_) {
+      // 启动时网络不可用不打断玩家，仍可手动检查。
+    }
+  }
+
+  function showPendingUpdate() {
+    if (!app.pendingUpdate || app.jobRunning || app.dryRun || $("modalBackdrop").classList.contains("open")) return;
+    const { version, notes } = app.pendingUpdate;
+    app.pendingUpdate = null;
+    const label = version.replace(/^v/, "");
+    openModal({
+      title: `发现工具箱新版本 v${label}`,
+      html: `<p class="update-version">当前版本 v${escapeHtml(app.data.version)} → 新版本 v${escapeHtml(label)}</p>
+        ${notes ? `<div class="m-msg">${escapeHtml(notes)}</div>` : ""}
+        <p class="update-hint">更新后请重新打开工具箱。游戏、插件和设置都会保留。</p>`,
+      buttons: [
+        { label: "稍后再说", onClick: closeModal },
+        { label: "立即更新", className: "btn-primary", onClick: () => {
+          closeModal();
+          runAction("self_update", { expected_version: version }, "更新掌机助手");
+        }},
+      ],
+    });
+  }
+
   $("btnQuickSelfUpdate").addEventListener("click", () => {
+    app.manualUpdateOpened = true;
+    app.pendingUpdate = null;
     openModal({
       title: "检查并更新掌机助手",
       html: `<div class="m-msg">当前版本：v${escapeHtml(app.data?.version || "")}。更新过程自动保留所有配置与游戏数据。</div>`,
@@ -987,12 +1027,14 @@
     if (app.data?.platform?.default_dry_run) {
       app.dryRun = true;
       syncDryRunUI();
-      appendLog("当前为 macOS 模拟预览模式，点击任意按钮均不会改动本机文件。", "warn");
+      $("btnDryRunToggle").disabled = Boolean(app.data.platform.dry_run_locked);
+      appendLog("当前为模拟预览模式，不会安装更新。", "warn");
     } else {
       syncDryRunUI();
       appendLog("国服掌机助手已就绪。", "ok");
     }
     const env = app.data?.environment;
     if (env && !env.configured && Object.values(env.candidates).some(items => items.length)) showEnvironment();
+    if (app.data && !app.dryRun) void checkStartupUpdate();
   })();
 })();

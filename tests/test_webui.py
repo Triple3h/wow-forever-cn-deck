@@ -8,9 +8,13 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-from wowdeck_cn.env import build_deck_paths
-from wowdeck_cn.webui import create_webui_server
+from wowdeck_cn import __version__
+from wowdeck_cn.env import ToolState, build_deck_paths, save_state
+from wowdeck_cn.net import MirrorConfig
+from wowdeck_cn.updater import RemoteVersionInfo
+from wowdeck_cn.webui import create_webui_server, dispatch_action
 
 
 class TestWebUI(unittest.TestCase):
@@ -26,6 +30,7 @@ class TestWebUI(unittest.TestCase):
             steam_root=steam,
             game_base_dir=home / "Games" / "WoWForeverCN",
         )
+        self.paths.config_dir = home / ".config" / "wow-forever-cn-deck"
         self.token = "test_secret_token_wowdeck_12345"
         self.server = create_webui_server(
             self.paths,
@@ -58,10 +63,12 @@ class TestWebUI(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx1:
             self._req("/")
         self.assertEqual(ctx1.exception.code, 403)
+        ctx1.exception.close()
 
         with self.assertRaises(urllib.error.HTTPError) as ctx2:
             self._req("/api/state")
         self.assertEqual(ctx2.exception.code, 403)
+        ctx2.exception.close()
 
         # 跨站 Origin 访问 POST 接口必须返回 403
         with self.assertRaises(urllib.error.HTTPError) as ctx3:
@@ -72,6 +79,7 @@ class TestWebUI(unittest.TestCase):
                 body={},
             )
         self.assertEqual(ctx3.exception.code, 403)
+        ctx3.exception.close()
 
         # 带正确 Token 可正常获取首页、图标与状态
         with self._req(f"/?token={self.token}") as resp:
@@ -89,6 +97,93 @@ class TestWebUI(unittest.TestCase):
             hero_bytes = resp.read()
             self.assertEqual(resp.status, 200)
             self.assertGreater(len(hero_bytes), 4000)
+
+    def test_startup_update_is_authenticated_read_only_and_uses_preferred_mirror(self):
+        save_state(self.paths, ToolState(mirror_id="chosen"))
+        before = self.paths.state_file.read_bytes()
+        mirrors = [MirrorConfig("direct", "GitHub", ""),
+                   MirrorConfig("chosen", "镜像", "https://mirror.invalid/", auth_token="private")]
+        with patch("wowdeck_cn.webui.get_repo_root", return_value=self.paths.home), \
+             patch("wowdeck_cn.webui.load_effective_mirrors", return_value=(mirrors, "", 6)), \
+             patch("wowdeck_cn.updater.fetch_json", return_value={
+                 "version": "9.0.0", "notes": "新版说明", "archive_url": "https://example.invalid/",
+             }) as fetch, patch("wowdeck_cn.webui.perform_self_update") as install:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self._req("/api/startup-update")
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+            fetch.assert_not_called()
+            with self._req("/api/startup-update", headers={"X-WowDeck-Token": self.token}) as resp:
+                self.assertEqual(json.load(resp), {"update": {"version": "9.0.0", "notes": "新版说明"}})
+            fetch.assert_called_once()
+            self.assertTrue(fetch.call_args.args[0].startswith("https://mirror.invalid/https://raw."))
+            self.assertEqual(fetch.call_args.kwargs["headers"]["Authorization"], "Bearer private")
+            install.assert_not_called()
+            self.assertFalse(self.server.jobs.status()["running"])
+            self.assertEqual(self.paths.state_file.read_bytes(), before)
+
+    def test_startup_update_silent_when_offline_current_older_or_invalid(self):
+        with patch("wowdeck_cn.webui.get_repo_root", return_value=self.paths.home), \
+             patch("wowdeck_cn.webui.check_remote_version") as check:
+            check.side_effect = [RuntimeError("offline")] + [
+                RemoteVersionInfo(version, "example/tool", "main")
+                for version in (__version__, "0.0.1", "broken99")
+            ]
+            for _ in range(4):
+                with self._req("/api/startup-update", headers={"X-WowDeck-Token": self.token}) as resp:
+                    self.assertIsNone(json.load(resp)["update"])
+            self.assertEqual(check.call_count, 4)
+
+    def test_startup_update_skips_git_checkout_and_dry_run(self):
+        (self.paths.home / ".git").mkdir()
+        with patch("wowdeck_cn.webui.get_repo_root", return_value=self.paths.home), \
+             patch("wowdeck_cn.webui.check_remote_version") as check:
+            for dry_run in (False, True):
+                self.server.dry_run = dry_run
+                with self._req("/api/startup-update", headers={"X-WowDeck-Token": self.token}) as resp:
+                    self.assertIsNone(json.load(resp)["update"])
+                if not dry_run:
+                    (self.paths.home / ".git").rmdir()
+            check.assert_not_called()
+
+    def test_slow_update_check_does_not_block_state_or_other_actions(self):
+        started, release = threading.Event(), threading.Event()
+        headers = {"X-WowDeck-Token": self.token}
+        def slow_check(paths):
+            started.set()
+            release.wait(timeout=5)
+
+        def request_update():
+            with self._req("/api/startup-update", headers=headers) as resp:
+                resp.read()
+
+        with patch("wowdeck_cn.webui.startup_update", side_effect=slow_check):
+            worker = threading.Thread(target=request_update)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(timeout=2))
+                with self._req("/api/state", headers=headers) as resp:
+                    self.assertFalse(json.load(resp)["job"]["running"])
+                with self._req("/api/action", method="POST", headers=headers,
+                               body={"action": "self_update", "dry_run": True}) as resp:
+                    self.assertEqual(resp.status, 202)
+                self.assertTrue(worker.is_alive())
+            finally:
+                release.set()
+                worker.join(timeout=3)
+
+    def test_one_click_update_only_installs_the_confirmed_version(self):
+        info = RemoteVersionInfo("9.0.0", "example/tool", "main")
+        with patch("wowdeck_cn.webui.resolve_ordered_mirrors", return_value=[]), \
+             patch("wowdeck_cn.webui.check_remote_version", return_value=info), \
+             patch("wowdeck_cn.webui.perform_self_update", return_value={"message": "已更新"}) as install:
+            dispatch_action(self.paths, "self_update", {"expected_version": "9.0.0"}, True, Mock())
+            with self.assertRaisesRegex(ValueError, "版本已变化"):
+                dispatch_action(self.paths, "self_update", {"expected_version": "8.0.0"}, False, Mock())
+            install.assert_not_called()
+            result = dispatch_action(self.paths, "self_update", {"expected_version": "9.0.0"}, False, Mock())
+            install.assert_called_once_with(self.paths, [], remote_info=info)
+            self.assertEqual(result["summary"], "已更新")
 
     def test_state_snapshot_and_dry_run_actions(self):
         with self._req("/api/state", headers={"X-WowDeck-Token": self.token}) as resp:

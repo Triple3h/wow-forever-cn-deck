@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import secrets
 import shutil
 import subprocess
@@ -444,6 +445,23 @@ ACTION_TITLES = {
 }
 
 
+def startup_update(paths: DeckPaths) -> Optional[Dict[str, str]]:
+    """仅查询版本清单，不测速、不写配置、不占用安装任务。"""
+    if (get_repo_root() / ".git").exists():
+        # 开发目录受自更新保护，不能通过弹窗安装。
+        return None
+    preferred = load_state(paths).mirror_id
+    mirrors, _, _ = load_effective_mirrors(paths)
+    mirrors.sort(key=lambda mirror: mirror.id != preferred)
+    try:
+        info = check_remote_version(mirrors, timeout_sec=3)
+    except RuntimeError:
+        return None
+    if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", info.version) or not is_newer_version(info.version):
+        return None
+    return {"version": info.version, "notes": info.notes}
+
+
 def dispatch_action(
     paths: DeckPaths,
     action: str,
@@ -707,7 +725,12 @@ def dispatch_action(
             ui.info("自更新预演", "将通过当前镜像源更新程序，只补齐缺失的桌面和开始菜单入口（预演未修改文件）。")
             return {"summary": "自更新预演完成"}
         mirrors = resolve_ordered_mirrors(paths, state, ui)
-        res = perform_self_update(paths, mirrors)
+        # 不信任前端提供的下载地址，且只安装玩家确认的版本。
+        expected = params.get("expected_version")
+        info = check_remote_version(mirrors) if expected else None
+        if info and info.version != expected:
+            raise ValueError("下载源的版本已变化，请重新检查助手更新。")
+        res = perform_self_update(paths, mirrors, remote_info=info)
         ui.info("工具箱自更新", res["message"])
         return {"summary": res["message"]}
 
@@ -770,6 +793,7 @@ class WowDeckHTTPServer(ThreadingHTTPServer):
         self.paths = paths
         self.session_token = session_token
         self.keep_alive = keep_alive
+        self.dry_run = False
         self.bus = EventBus()
         self.jobs = JobManager(paths, self.bus)
         self.last_heartbeat = time.monotonic()
@@ -782,6 +806,13 @@ class WowDeckHTTPServer(ThreadingHTTPServer):
 def _make_handler() -> type[BaseHTTPRequestHandler]:
     class WowDeckRequestHandler(BaseHTTPRequestHandler):
         server: WowDeckHTTPServer  # type: ignore[assignment]
+
+        def handle(self) -> None:
+            try:
+                super().handle()
+            except (ConnectionResetError, BrokenPipeError):
+                # 窗口可能在后台检查返回前关闭，客户端已断开。
+                return
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
@@ -890,7 +921,14 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
             if path == "/api/state":
                 self.server.ui_ready = True
                 snapshot = build_state_snapshot(self.server.paths, self.server.jobs)
+                if self.server.dry_run:
+                    snapshot["platform"]["default_dry_run"] = True
+                    snapshot["platform"]["dry_run_locked"] = True
                 self._send_json(snapshot)
+                return
+
+            if path == "/api/startup-update":
+                self._send_json({"update": None if self.server.dry_run else startup_update(self.server.paths)})
                 return
 
             if path == "/api/events":
@@ -969,7 +1007,7 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                     self._send_json({"error": f"不支持的操作: {action}"}, HTTPStatus.BAD_REQUEST)
                     return
                 params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
-                dry_run = bool(payload.get("dry_run"))
+                dry_run = self.server.dry_run or bool(payload.get("dry_run"))
                 title = ACTION_TITLES[action]
 
                 started = self.server.jobs.start(
@@ -1052,9 +1090,11 @@ def run_web_ui(
     port: int = 0,
     open_window: bool = True,
     keep_alive: bool = False,
+    dry_run: bool = False,
 ) -> int:
     """桌面模式跟随窗口进程退出。仅手动访问模式依赖页面连接和心跳。"""
     with create_webui_server(paths, port=port, keep_alive=keep_alive) as server:
+        server.dry_run = dry_run
         base = f"http://127.0.0.1:{server.server_port}/"
         url = f"{base}?token={server.session_token}"
         append_log(paths, f"启动本地工具箱: {base}")
