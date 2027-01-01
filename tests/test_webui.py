@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -184,6 +185,192 @@ class TestWebUI(unittest.TestCase):
             result = dispatch_action(self.paths, "self_update", {"expected_version": "9.0.0"}, False, Mock())
             install.assert_called_once_with(self.paths, [], remote_info=info)
             self.assertEqual(result["summary"], "已更新")
+
+    def test_game_detection_waits_for_forever_and_respects_environment(self):
+        def detect():
+            with self._req("/api/game-detection", headers={"X-WowDeck-Token": self.token}) as resp:
+                return json.load(resp)["status"]
+
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self._req("/api/game-detection")
+        self.assertEqual(denied.exception.code, 403)
+        denied.exception.close()
+
+        root = self.paths.wine_drive_c / "Program Files (x86)/World of Warcraft"
+        game = root / "_forever_"
+        game.mkdir(parents=True)
+        (root / "_retail_").mkdir()
+        (root / "_retail_/Wow.exe").touch()
+        with patch("wowdeck_cn.webui.run_diagnostics", side_effect=AssertionError("不应运行完整体检")):
+            self.assertEqual(detect(), "waiting")
+            (game / "WoWF.exe").touch()
+            self.assertEqual(detect(), "unknown")
+            self.assertFalse(self.paths.state_file.exists())
+            self.assertFalse((game / "Interface").exists())
+
+            other = self.paths.home / "Games/_forever_"
+            other.mkdir(parents=True)
+            (other / "Wow.exe").touch()
+            self.assertEqual(detect(), "choose")
+            save_state(self.paths, ToolState(wow_forever_dir=str(game)))
+            self.assertEqual(detect(), "unknown")
+            (game / "WoWF.exe").unlink()
+            self.assertEqual(detect(), "choose")
+            save_state(self.paths, ToolState(extra={"environment_mode": "isolated"}))
+            self.assertEqual(detect(), "waiting")
+
+    def test_download_progress_before_client_appears_and_after_pause(self):
+        from test_battlenet import field, record
+
+        def get(path):
+            with self._req(path, headers={"X-WowDeck-Token": self.token}) as resp:
+                return json.load(resp)
+
+        exe = self.paths.wine_drive_c / "Battle.net/Battle.net.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        db = self.paths.wine_drive_c / "ProgramData/Battle.net/Agent/product.db"
+        db.parent.mkdir(parents=True)
+        db.write_bytes(record(update=field(4, 10_000_000_000) + field(5, 2_500_000_000)))
+        probe = get("/api/game-detection")
+        self.assertEqual(probe["status"], "incomplete")
+        self.assertEqual(probe["wow_forever_dir"], "")
+        self.assertEqual(probe["download_progress"], {
+            "fraction": 0.75, "remaining_bytes": 2_500_000_000, "backfill": False,
+        })
+        self.assertEqual(get("/api/state")["detected"]["download_progress"], probe["download_progress"])
+        db.write_bytes(record())
+        self.assertEqual(get("/api/game-detection")["status"], "waiting")
+
+        game = self.paths.wine_drive_c / "Program Files (x86)/World of Warcraft/_forever_"
+        game.mkdir(parents=True)
+        (game / "Wow.exe").write_bytes(b"MZ")
+        db.write_bytes(record(backfill=field(1, 0.5) + field(3, 1) + field(5, 1024)))
+        detected = get("/api/state")["detected"]
+        self.assertEqual(detected["game_status"], "paused")
+        self.assertEqual(detected["download_progress"], {
+            "fraction": 0.5, "remaining_bytes": 1024, "backfill": True,
+        })
+        db.write_bytes(record())
+        self.assertIsNone(get("/api/game-detection")["download_progress"])
+
+    def test_download_status_follows_agent_and_guards_configuration(self):
+        from test_battlenet import field, record
+
+        def get(path):
+            with self._req(path, headers={"X-WowDeck-Token": self.token}) as resp:
+                return json.load(resp)
+
+        game = self.paths.wine_drive_c / "Program Files (x86)/World of Warcraft/_forever_"
+        game.mkdir(parents=True)
+        (game / "Wow.exe").write_bytes(b"MZ")
+        db = self.paths.wine_drive_c / "ProgramData/Battle.net/Agent/product.db"
+        db.parent.mkdir(parents=True)
+        for data, status in [(record(update=field(5, 42)), "incomplete"),
+                             (record(backfill=field(3, 1)), "paused"),
+                             (record()[:-1], "unknown"), (record(), "complete")]:
+            db.write_bytes(data)
+            self.assertEqual(get("/api/game-detection")["status"], status)
+            self.assertEqual(get("/api/state")["detected"]["game_status"], status)
+            with patch("wowdeck_cn.webui.run_phase2_setup_forever") as setup:
+                params = {"wow_dir": str(game)}
+                if status in ("incomplete", "paused"):
+                    with self.assertRaisesRegex(ValueError, "尚未完成"):
+                        dispatch_action(self.paths, "phase2", dict(params, download_confirmed=True), False, Mock())
+                    setup.assert_not_called()
+                else:
+                    if status == "unknown":
+                        with self.assertRaisesRegex(ValueError, "无法确认"):
+                            dispatch_action(self.paths, "phase2", params, False, Mock())
+                        params["download_confirmed"] = True
+                    dispatch_action(self.paths, "phase2", params, False, Mock())
+                    setup.assert_called_once()
+
+        other = self.paths.home / "Games/_forever_"
+        other.mkdir(parents=True)
+        (other / "Wow.exe").write_bytes(b"MZ")
+        self.assertEqual(get("/api/game-detection")["status"], "choose")
+        self.assertEqual(get("/api/game-detection?wow_dir=" + urllib.parse.quote(str(other)))["status"], "unknown")
+        self.assertEqual(get("/api/game-detection?wow_dir=" + urllib.parse.quote(str(game)))["status"], "complete")
+        self.assertFalse(self.paths.state_file.exists())
+        self.assertFalse((game / "Interface").exists())
+
+    def test_only_selected_agent_can_confirm_download(self):
+        from test_battlenet import field, record
+
+        game = self.paths.wine_drive_c / "Program Files (x86)/World of Warcraft/_forever_"
+        game.mkdir(parents=True)
+        (game / "Wow.exe").write_bytes(b"MZ")
+        agent = Path("ProgramData/Battle.net/Agent/product.db")
+        old = self.paths.wine_drive_c / agent
+        old.parent.mkdir(parents=True)
+        old.write_bytes(record())
+
+        def detect(exe):
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            exe.touch()
+            save_state(self.paths, ToolState(battlenet_exe=str(exe)))
+            with self._req("/api/game-detection", headers={"X-WowDeck-Token": self.token}) as resp:
+                return json.load(resp)["status"]
+
+        self.assertEqual(detect(self.paths.home / "external/Battle.net.exe"), "unknown")
+        drive = self.paths.home / "other/pfx/drive_c"
+        exe = drive / "Battle.net/Battle.net.exe"
+        db = drive / agent
+        db.parent.mkdir(parents=True)
+        external = ("Z:" + str(game.parent.resolve()).replace("/", "\\")).encode()
+        db.write_bytes(record(path=external, update=field(5, 42)))
+        self.assertEqual(detect(exe), "incomplete")
+        db.write_bytes(record(path=external))
+        self.assertEqual(detect(exe), "complete")
+
+    def test_lgc_progress_uses_original_steam_container_without_changing_shortcuts(self):
+        from test_battlenet import field, record
+        from wowdeck_cn.vdf import make_shortcut_entry, write_shortcuts_vdf
+
+        drive = self.paths.wine_drive_c
+        alias = self.paths.home / "BitOfJoy/BattleNet_drive_c"
+        alias.parent.mkdir()
+        alias.symlink_to(drive, target_is_directory=True)
+        game = drive / "Program Files (x86)/World of Warcraft/_forever_"
+        game.mkdir(parents=True)
+        (game / "Wow.exe").write_bytes(b"MZ")
+        exe = alias / "Program Files (x86)/Battle.net/Battle.net.exe"
+        exe.parent.mkdir()
+        exe.touch()
+        save_state(self.paths, ToolState(battlenet_exe=str(exe), wow_forever_dir=str(game)))
+
+        def shortcut(name, options=""):
+            return make_shortcut_entry(app_name=name, exe=str(exe), start_dir=str(exe.parent), launch_options=options)
+
+        original = shortcut("BattleNet")
+        direct = shortcut("直进", f'STEAM_COMPAT_DATA_PATH="{self.paths.prefix_dir}" %command% --exec="launch WoWF"')
+        vdf = self.paths.shortcuts_vdf
+        write_shortcuts_vdf(vdf, [direct, original])
+        before = vdf.read_bytes()
+        agent = Path("ProgramData/Battle.net/Agent/product.db")
+        (drive / agent).parent.mkdir(parents=True)
+        (drive / agent).write_bytes(record())
+        prefix = self.paths.steam_root / "steamapps/compatdata" / str(original["appid"])
+        db = prefix / "pfx/drive_c" / agent
+        db.parent.mkdir(parents=True)
+        external = ("Z:" + str(game.parent.resolve()).replace("/", "\\")).encode()
+        db.write_bytes(record(path=external, update=field(4, 1000) + field(5, 250)))
+
+        def detect():
+            with self._req("/api/game-detection", headers={"X-WowDeck-Token": self.token}) as resp:
+                return json.load(resp)
+
+        probe = detect()
+        self.assertEqual(probe["status"], "incomplete")
+        self.assertEqual(probe["download_progress"]["fraction"], 0.75)
+        self.assertEqual(vdf.read_bytes(), before)
+        # 两个普通战网入口指向不同容器时，不能用其中任意一个的记录。
+        duplicate = shortcut("另一个战网", f'STEAM_COMPAT_DATA_PATH="{self.paths.prefix_dir}" %command%')
+        write_shortcuts_vdf(vdf, [direct, original, duplicate])
+        probe = detect()
+        self.assertEqual(probe["status"], "unknown")
+        self.assertIsNone(probe["download_progress"])
 
     def test_state_snapshot_and_dry_run_actions(self):
         with self._req("/api/state", headers={"X-WowDeck-Token": self.token}) as resp:

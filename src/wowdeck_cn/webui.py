@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from wowdeck_cn import __version__, get_repo_root
 from wowdeck_cn.addons import install_addon_zip, install_profile_addons, load_addons_manifest
 from wowdeck_cn.artwork import apply_shortcut_artwork
+from wowdeck_cn.battlenet import Download, download_info
 from wowdeck_cn.curseforge import install_curseforge_linux
 from wowdeck_cn.decky import DECKY_INSTALL_CMD, install_decky_plugin
 from wowdeck_cn.env import (
@@ -33,7 +34,9 @@ from wowdeck_cn.env import (
     load_state,
     save_state,
 )
-from wowdeck_cn.discovery import MODES, choose_environment, find_heybox_exe, for_exe, mode_paths, scan, target_game
+from wowdeck_cn.discovery import (
+    MODES, Inventory, choose_environment, find_heybox_exe, for_exe, mode_paths, proton_root, scan, target_game,
+)
 from wowdeck_cn.maintenance import (
     backup_wow_data,
     list_backups,
@@ -247,7 +250,48 @@ class JobManager:
         return True
 
 
-def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str, Any]:
+def game_detection(paths: DeckPaths, state: ToolState, inventory: Inventory, override: str = "") -> dict:
+    bnet = find_battlenet_exe(paths, state, inventory=inventory)
+    active = mode_paths(paths, state)
+    if bnet:
+        active = for_exe(active, bnet)
+    if override:
+        try:
+            game = target_game(paths, state, override)
+        except (OSError, ValueError, RuntimeError):
+            game = None
+    else:
+        game = find_wow_forever_dir(paths, state, inventory=inventory)
+
+    download = Download("unknown")
+    if game:
+        # 已选战网的启动容器不明时，不能借用工具箱默认容器中的旧记录。
+        prefix = active.compat_data if bnet else proton_root(game) or active.prefix_dir
+        if prefix:
+            download = download_info(prefix / "pfx", game)
+    elif not override:
+        download = Download("choose" if inventory.wow else "waiting")
+        if bnet and active.compat_data and not inventory.wow and not state.wow_forever_dir:
+            pending = download_info(active.compat_data / "pfx", None)
+            if pending.status in ("paused", "incomplete"):
+                download = pending
+    progress = None
+    if download.fraction is not None or download.remaining_bytes is not None:
+        progress = {
+            "fraction": download.fraction,
+            "remaining_bytes": download.remaining_bytes,
+            "backfill": download.backfill,
+        }
+    return {
+        "status": download.status,
+        "download_progress": progress,
+        "wow_forever_dir": str(game or ""),
+        "battlenet_exe": str(bnet or ""),
+        "prefix_dir": "容器待确认，请使用原战网入口" if bnet and not active.compat_data else str(active.prefix_dir),
+    }
+
+
+def build_state_snapshot(paths: DeckPaths, job_manager: JobManager, *, override: str = "") -> Dict[str, Any]:
     """构建前端一次性渲染所需的完整状态快照。"""
     state = load_state(paths)
     manifest = load_addons_manifest()
@@ -256,12 +300,9 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
     mode = state.extra.get("environment_mode", "reuse")
     all_installs = scan(paths) if mode == "isolated" else inventory
     protons = list_installed_ge_protons(paths)
-    wowf = find_wow_forever_dir(paths, state, inventory=inventory)
-    bnet = find_battlenet_exe(paths, state, inventory=inventory)
+    detection = game_detection(paths, state, inventory, override)
+    wowf = Path(detection["wow_forever_dir"]) if detection["wow_forever_dir"] else None
     heybox = find_heybox_exe(paths, state, inventory=inventory)
-    active = mode_paths(paths, state)
-    if bnet:
-        active = for_exe(active, bnet)
     mirrors, _, _ = load_effective_mirrors(paths)
     backups = list_backups(paths)
     assist = get_assist_status(paths)
@@ -328,7 +369,7 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
         },
         "paths": {
             "game_base_dir": str(paths.game_base_dir),
-            "prefix_dir": "容器待确认，请使用原战网入口" if bnet and not active.compat_data else str(active.prefix_dir),
+            "prefix_dir": detection["prefix_dir"],
             "steam_root": str(paths.steam_root),
         },
         "state": state.to_dict(),
@@ -342,8 +383,10 @@ def build_state_snapshot(paths: DeckPaths, job_manager: JobManager) -> Dict[str,
         "detected": {
             "heybox_exe": str(heybox or ""),
             "proton_name": protons[0] if protons else (state.proton_name or ""),
-            "wow_forever_dir": str(wowf) if wowf else "",
-            "battlenet_exe": str(bnet) if bnet else "",
+            "wow_forever_dir": detection["wow_forever_dir"],
+            "battlenet_exe": detection["battlenet_exe"],
+            "game_status": detection["status"],
+            "download_progress": detection["download_progress"],
         },
         "diagnostics": [{"name": d.name, "ok": d.ok, "detail": d.detail} for d in diags],
         "profiles": profiles_list,
@@ -510,6 +553,12 @@ def dispatch_action(
             )
             return {"summary": "阶段二预演完成"}
 
+        if not dry_run:
+            detection = game_detection(paths, state, scan(paths, state), params.get("wow_dir") or "")
+            if detection["status"] in ("incomplete", "paused"):
+                raise ValueError("战网安装或更新尚未完成，请完成下载后再配置。")
+            if detection["status"] == "unknown" and params.get("download_confirmed") is not True:
+                raise ValueError("无法确认战网下载状态，请核实下载完成后重新确认配置。")
         res = run_phase2_setup_forever(
             paths,
             state,
@@ -918,9 +967,16 @@ def _make_handler() -> type[BaseHTTPRequestHandler]:
                 self._send_bytes(html.encode("utf-8"), "text/html; charset=utf-8")
                 return
 
+            if path == "/api/game-detection":
+                paths = self.server.paths
+                state = load_state(paths)
+                override = query.get("wow_dir", [""])[0]
+                self._send_json(game_detection(paths, state, scan(paths, state), override))
+                return
+
             if path == "/api/state":
                 self.server.ui_ready = True
-                snapshot = build_state_snapshot(self.server.paths, self.server.jobs)
+                snapshot = build_state_snapshot(self.server.paths, self.server.jobs, override=query.get("wow_dir", [""])[0])
                 if self.server.dry_run:
                     snapshot["platform"]["default_dry_run"] = True
                     snapshot["platform"]["dry_run_locked"] = True

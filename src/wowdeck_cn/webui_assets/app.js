@@ -11,39 +11,16 @@
   }
 
   const PROFILE_SPECS = {
-    deckui_lite: {
-      title: "省心轻量将自动安装以下 3 项（推荐新手，开箱即玩）",
-      items: [
-        ["DeckUIForever", "类 FF14 紧凑手柄动作条、头像与背包，进游戏输 /df 可微调布局。"],
-        ["DeckForeverAddon", "Steam Deck 1280×800 专属画质与小屏 UI 缩放预设。"],
-        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
-      ],
-    },
-    consoleport_pro: {
-      title: "经典深度将自动安装以下 3 项（适合习惯自定义的老玩家）",
-      items: [
-        ["ConsolePort", "经典全功能手柄按键映射与环形动作条重构，支持按职业精细定制。"],
-        ["DeckForeverAddon", "Steam Deck 1280×800 专属画质与帧率档位预设。"],
-        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
-      ],
-    },
-    native_clean: {
-      title: "官方原生将自动配置以下 3 项（保留暴雪原版界面）",
-      items: [
-        ["暴雪原生手柄模式", "不改动技能栏与原版界面，自动开启 GamePadEnable 与软目标交互。"],
-        ["DeckForeverAddon", "仅写入 Steam Deck 1280×800 最佳画质与视野参数。"],
-        ["WoWDeck-Input", "游戏模式中文拼音打字与背键按住说话语音转文字。"],
-      ],
-    },
+    deckui_lite: ["DeckUIForever", "紧凑手柄动作条、头像与背包，输入 /df 调整布局"],
+    consoleport_pro: ["ConsolePort", "自定义按键和环形动作条，支持按职业调整"],
+    native_clean: ["暴雪原生手柄", "保留原版技能栏，启用手柄和软目标交互"],
   };
 
   const app = {
     data: null,
-    profile: "deckui_lite",
-    preset: "balanced",
+    profile: null,
+    preset: null,
     wowDirOverride: "",
-    activeStep: 1,
-    userPickedStep: false,
     dryRun: false,
     jobRunning: false,
     pendingUpdate: null,
@@ -119,16 +96,18 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = b.className || "btn-secondary";
-      btn.style.height = "38px";
       btn.textContent = b.label;
       btn.addEventListener("click", () => b.onClick && b.onClick());
       foot.appendChild(btn);
     });
     $("modalBackdrop").classList.add("open");
+    document.querySelector(".app").inert = true;
+    $("modalCloseX").focus();
   }
 
   function closeModal() {
     $("modalBackdrop").classList.remove("open");
+    document.querySelector(".app").inert = false;
     // 保存表单等按钮会先关窗再发起任务，等本次点击处理结束后再判断。
     queueMicrotask(showPendingUpdate);
   }
@@ -141,35 +120,54 @@
     }
   });
 
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  function selectTab(selected) {
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+    $("logSheet").classList.remove("open");
+    selected.focus();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      let next;
+      switch (event.key) {
+        case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+        case "ArrowRight": next = (index + 1) % tabs.length; break;
+        case "Home": next = 0; break;
+        case "End": next = tabs.length - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      selectTab(tabs[next]);
+    });
+  });
+
   function syncDryRunUI() {
     $("dryRunDot").classList.toggle("warn", app.dryRun);
     $("dryRunLabel").textContent = app.dryRun ? "模拟预览" : "正式模式";
   }
 
-  function setActiveStep(stepNum) {
-    app.activeStep = stepNum;
-    [1, 2, 3].forEach((n) => {
-      $(`chapBtn${n}`).classList.toggle("active", n === stepNum);
-      $(`pane-step-${n}`).classList.toggle("active", n === stepNum);
-    });
-  }
-
   function renderProfileSpec() {
-    const spec = PROFILE_SPECS[app.profile] || PROFILE_SPECS.deckui_lite;
-    const addonsOnly = app.data?.environment.mode === "addons";
-    $("profileDetailTitle").textContent = "方案内容 · 默认保留已有插件和配置";
-    const list = $("profileDetailList");
-    list.innerHTML = "";
-    spec.items.filter(([name]) => !addonsOnly || name !== "WoWDeck-Input").forEach(([name, desc]) => {
-      const li = document.createElement("li");
-      li.innerHTML = `<span class="pd-name">${escapeHtml(name)}</span><span class="pd-desc">${escapeHtml(desc)}</span>`;
-      list.appendChild(li);
+    const items = [
+      PROFILE_SPECS[app.profile],
+      ["DeckForeverAddon", "Steam Deck 1280×800 画质与界面缩放"],
+    ];
+    if (app.data.environment.mode !== "addons") {
+      items.push(["WoWDeck-Input", "中文拼音输入与背键语音转文字"]);
+    }
+    $("profileDetailList").innerHTML = items.map(([name, desc]) =>
+      `<li><strong>${name}</strong><span>${desc}</span></li>`).join("");
+    document.querySelectorAll("[data-profile]").forEach((b) => {
+      b.setAttribute("aria-pressed", b.dataset.profile === app.profile);
     });
-    document.querySelectorAll("#profileSeg .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.profile === app.profile);
-    });
-    document.querySelectorAll("#presetSeg .seg-chip").forEach((b) => {
-      b.classList.toggle("active", b.dataset.preset === app.preset);
+    document.querySelectorAll("[data-preset]").forEach((b) => {
+      b.setAttribute("aria-pressed", b.dataset.preset === app.preset);
     });
   }
 
@@ -179,9 +177,8 @@
     $("jobBar").classList.toggle("active", running);
     if (title) $("jobBarTitle").textContent = title;
     if (stepText) $("jobBarStep").textContent = stepText;
-    document.querySelectorAll(".btn-primary, .btn-secondary, .util-link, .tool-row").forEach((el) => {
-      if (el.closest("#modalBackdrop")) return;
-      el.disabled = running;
+    document.querySelectorAll("main button, #btnEnvironment").forEach((el) => {
+      el.disabled = running || !app.data;
     });
   }
 
@@ -200,6 +197,15 @@
     }
   }
 
+  function radioChoices(id, label, items, current) {
+    const options = items.map(([value, text]) => `
+      <label>
+        <input type="radio" name="${id}" value="${escapeHtml(value)}" ${value === current ? "checked" : ""} />
+        ${escapeHtml(text)}
+      </label>`).join("");
+    return `<div id="${id}" class="m-choices" role="radiogroup" aria-label="${label}">${options}</div>`;
+  }
+
   function showEnvironment() {
     if (!app.data || app.jobRunning) return;
     const { environment: env, detected, paths } = app.data;
@@ -209,31 +215,26 @@
       ["bnet", "战网", detected.battlenet_exe],
       ["heybox", "黑盒工坊", detected.heybox_exe],
     ];
-    const options = (items, current) => items.map(([id, label]) =>
-      `<option value="${escapeHtml(id)}" ${id === current ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
     const field = ([key, label, current]) => {
       const items = found[key];
-      return `<div class="m-field" id="row-${key}">
-        <label for="env-${key}">${label} · ${items.length} 处</label>
+      const value = items.includes(current) ? current : "";
+      const choices = items.length === 1 && value ? "" : items.map((path) =>
+        `<button type="button" data-path>${escapeHtml(path)}</button>`).join("");
+      return `<div class="env-field" id="row-${key}">
         <div class="m-row">
-          <select class="m-select" id="env-${key}">
-            <option value="">${items.length ? "请选择路径" : "未找到，可稍后安装"}</option>
-            ${options(items.map(p => [p, p]), current)}
-            <option value="manual">手动输入路径…</option>
-          </select>
+          <label for="path-${key}">${label} · ${items.length} 处</label>
+          <input id="path-${key}" class="m-input" value="${escapeHtml(value)}" spellcheck="false"
+            placeholder="${choices ? "点选下方路径或手动输入" : key === "wow" ? "_forever_ 或上级目录" : "主程序 .exe，可稍后安装"}" />
           <button class="ghost-btn" type="button" id="pick-${key}">浏览</button>
         </div>
-        <div class="env-hint" id="hint-${key}"></div>
-        <input hidden id="path-${key}" class="m-input" aria-label="${label}路径" placeholder="${key === "wow" ? "_forever_ 或上级目录" : "已安装的主程序 .exe"}" />
+        ${choices}
       </div>`;
     };
+    const selectedMode = () => $("envMode").querySelector(":checked").value;
     openModal({
       title: "已有环境",
-      html: `<div class="m-field">
-        <label for="envMode">配置方式</label>
-        <select class="m-select" id="envMode">${options(Object.entries(env.modes), env.mode)}</select>
-        <p id="envHint" class="env-hint"></p>
-      </div>
+      html: `${radioChoices("envMode", "配置方式", Object.entries(env.modes), env.mode)}
+      <p id="envHint" class="env-hint"></p>
       ${fields.map(field).join("")}
       <div class="env-hint">兼容层 · ${escapeHtml(detected.proton_name || "未检测到 GE-Proton")}　当前插件 · ${env.addon_count} 个
       <br>Steam 入口 · ${escapeHtml(found.shortcuts.join("、") || "未检测到")}
@@ -241,13 +242,14 @@
       buttons: [
         { label: "取消", onClick: closeModal },
         { label: app.dryRun ? "预演选择" : "保存选择", className: "btn-primary", onClick: () => {
-          const mode = $("envMode").value;
+          const mode = selectedMode();
           const params = { mode };
           for (const [key, label] of fields) {
             if ($("row-" + key).hidden) continue;
-            const value = $("env-" + key).value;
-            params[key] = value === "manual" ? $("path-" + key).value.trim() : value;
-            if (!params[key] && (found[key].length || value === "manual" || (key === "wow" && mode === "addons"))) {
+            const input = $("path-" + key);
+            params[key] = input.value.trim();
+            if (!params[key] && (found[key].length || input.value || (key === "wow" && mode === "addons"))) {
+              input.focus();
               return showToast("请指定" + label + "路径", "error");
             }
           }
@@ -257,7 +259,7 @@
       ],
     });
     function toggleMode() {
-      const mode = $("envMode").value;
+      const mode = selectedMode();
       $("envHint").textContent = {
         reuse: "沿用已有战网和启动参数，配置手柄时只补《无限》直进入口。",
         addons: "保留原启动方式，仅给已有的《无限》入口补图，跳过战网和 Decky。",
@@ -268,213 +270,198 @@
     $("envMode").onchange = toggleMode;
     toggleMode();
     for (const [key] of fields) {
-      const select = $("env-" + key);
       const input = $("path-" + key);
-      select.onchange = () => {
-        input.hidden = select.value !== "manual";
-        select.title = select.value;
-        $("hint-" + key).textContent = input.hidden && select.value.length > 48 ? select.value : "";
-        if (!input.hidden) input.focus();
-      };
-      select.onchange();
+      const choices = $("row-" + key).querySelectorAll("[data-path]");
+      function syncPath() {
+        input.title = input.value;
+        choices.forEach((btn) => btn.setAttribute("aria-pressed", btn.textContent === input.value));
+      }
+      input.oninput = syncPath;
+      syncPath();
+      choices.forEach((btn) => {
+        btn.onclick = () => {
+          input.value = btn.textContent;
+          syncPath();
+        };
+      });
       $("pick-" + key).onclick = async () => {
         const path = await pickHostPath(key === "wow" ? "directory" : "file", "*.exe");
         if (path) {
-          select.value = "manual";
           input.value = path;
-          select.onchange();
+          syncPath();
         }
       };
     }
   }
 
-  $("btnEnvironment").onclick = async () => { await refreshState(); showEnvironment(); };
+  $("btnEnvironment").onclick = async () => { if (await refreshState()) showEnvironment(); };
+
+  const downloadLabels = {
+    waiting: "待下载", choose: "请选择目录", unknown: "待确认",
+    incomplete: "未完成", paused: "已暂停", complete: "下载完成",
+  };
+
+  function formatBytes(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (bytes >= 1000 && i < units.length - 1) {
+      bytes /= 1000;
+      i++;
+    }
+    return Number(bytes.toFixed(1)) + " " + units[i];
+  }
+
+  function renderDownload(detected) {
+    const paused = detected.game_status === "paused";
+    const pending = paused || detected.game_status === "incomplete";
+    const stats = pending && detected.download_progress;
+    $("downloadProgress").hidden = !stats;
+    $("heroDesc").hidden = Boolean(stats) && !paused;
+    if (!pending) return;
+    $("heroTitle").textContent = paused ? "《无限》下载已暂停"
+      : stats ? "正在下载《无限》" : "《无限》安装尚未完成";
+    $("heroDesc").textContent = paused ? "请在战网继续下载，完成后这里会自动刷新。"
+      : "战网完成下载和更新后，这里会自动刷新。";
+    if (!stats) return;
+
+    const { fraction, remaining_bytes, backfill } = stats;
+    const bar = $("downloadBar");
+    bar.hidden = !Number.isFinite(fraction);
+    const stage = backfill ? "补下载" : "下载进度";
+    if (!bar.hidden) {
+      bar.value = fraction;
+      const percent = Math.min(99.9, Math.round(fraction * 1000) / 10);
+      $("downloadPercent").textContent = stage + " " + (fraction > 0 && !percent ? "<0.1" : percent) + "%";
+    } else {
+      $("downloadPercent").textContent = stage;
+    }
+    $("downloadRemaining").textContent = remaining_bytes > 0 ? "剩余约 " + formatBytes(remaining_bytes) : "";
+  }
+
+  function renderSetup() {
+    const { detected, environment, paths, state } = app.data;
+    const addonsOnly = environment.mode === "addons";
+    const hasBnet = Boolean(detected.battlenet_exe);
+    const ready = Boolean(state.extra?.bnet_appid);
+    const wow = app.wowDirOverride || detected.wow_forever_dir;
+    const progress = detected.game_status;
+    const complete = progress === "complete";
+    const configured = complete && !app.wowDirOverride && state.extra?.wowf_appid;
+
+    $("pane1Prefix").textContent = paths.prefix_dir;
+    $("pane1Prefix").title = paths.prefix_dir;
+    $("pane2Detected").textContent = wow || (progress === "choose"
+      ? "请在「已有环境」中选择游戏目录。" : "正在自动检测《无限》客户端…");
+    $("pane2Detected").title = wow || "";
+    $("btnRunStep1").textContent = addonsOnly ? "更改配置方式" : hasBnet ? "复用已有战网" : "准备国服战网";
+
+    function status(id, text, done) {
+      $(id).textContent = text;
+      $(id).classList.toggle("ok", Boolean(done));
+    }
+    status("pane1State", addonsOnly ? "已跳过" : ready ? "已就绪" : hasBnet ? "已找到战网" : "待安装", !addonsOnly && (ready || hasBnet));
+    status("pane2State", downloadLabels[progress], complete);
+    status("pane3State", configured ? "已配置" : "待配置", configured);
+
+    let primary = "btnRunStep1";
+    renderDownload(detected);
+    if (progress === "paused" || progress === "incomplete") {
+      primary = null;
+    } else if (wow && !complete) {
+      primary = null;
+      $("heroTitle").textContent = app.wowDirOverride ? "已指定游戏目录" : "已找到《无限》游戏文件";
+      $("heroDesc").textContent = "暂时无法读取战网下载状态。请在战网确认下载完成后再配置。";
+    } else if (addonsOnly) {
+      $("heroTitle").textContent = "仅配置手柄和插件";
+      $("heroDesc").textContent = "保留原启动方式，跳过战网和 Decky，不新建 Steam 入口。";
+      primary = "btnRunStep3";
+    } else if (configured) {
+      $("heroTitle").textContent = "游戏已就绪";
+      $("heroDesc").textContent = "切回游戏模式，在 Steam 游戏库启动《无限》。";
+      primary = "btnRunStep3";
+    } else if (wow) {
+      $("heroTitle").textContent = app.wowDirOverride ? "已指定游戏目录" : hasBnet ? "已找到战网和《无限》" : "已找到《无限》";
+      $("heroDesc").textContent = "下载完成，可以配置手柄和插件。默认保留已有设置和快捷方式。";
+      primary = "btnRunStep3";
+    } else if (ready) {
+      $("heroTitle").textContent = "战网已就绪";
+      $("heroDesc").textContent = "重启 Steam 后登录战网，已有游戏请选择「定位游戏」。";
+      primary = "btnStep2Restart";
+    } else {
+      $("heroTitle").textContent = hasBnet ? "已找到战网" : "在掌机上安装《魔兽世界：无限》";
+      $("heroDesc").textContent = hasBnet ? "请用原来的战网入口定位或下载《无限》，无需新建战网入口。" : "先准备国服战网。已安装游戏也可以直接指定目录。";
+    }
+    document.querySelector("main .btn-primary")?.classList.remove("btn-primary");
+    if (primary) $(primary).classList.add("btn-primary");
+  }
 
   function renderState(data) {
     app.data = data;
-    app.profile = data.state.profile_id || "deckui_lite";
-    app.preset = data.state.graphics_preset || "balanced";
+    app.profile ??= Object.hasOwn(PROFILE_SPECS, data.state.profile_id) ? data.state.profile_id : "deckui_lite";
+    app.preset ??= data.state.graphics_preset || "balanced";
 
     $("headerMeta").textContent = `${data.platform.label} · v${data.version}`;
-    $("pane1Prefix").textContent = data.paths.prefix_dir;
     const mode = data.environment.mode;
     $("btnEnvironment").textContent = mode === "reuse" ? "已有环境" : "已有环境 · " + (mode === "addons" ? "仅配置" : "独立");
-    $("btnRunStep1").textContent = data.detected.battlenet_exe ? "复用已有战网" : "准备国服战网";
-    $("btnRunStep3").textContent = "配置手柄和插件";
-    $("pane2Detected").textContent = "安装完成后请重新检测。";
-
-    const hasStep1 = Boolean(data.state.extra?.bnet_appid);
-    const hasWow = Boolean(data.detected.wow_forever_dir);
-    const hasDirect = Boolean(data.state.extra?.wowf_appid);
-
-    [1, 2, 3].forEach((n) => $(`chapBtn${n}`).classList.remove("is-current", "is-done"));
-
-    let recommendedStep = 1;
-    if (hasStep1) {
-      $("chapBtn1").classList.add("is-done");
-      $("chapStatus1").textContent = `已就绪 · ${data.detected.proton_name || "GE-Proton"}`;
-      $("pane1State").textContent = "已就绪";
-      $("pane1State").className = "pane-state ok";
-      recommendedStep = 2;
-    } else {
-      $("chapBtn1").classList.add("is-current");
-      $("chapStatus1").textContent = "当前步骤";
-      $("pane1State").textContent = "当前步骤";
-      $("pane1State").className = "pane-state current";
-    }
-
-    if (hasWow) {
-      $("chapBtn2").classList.add("is-done");
-      $("chapStatus2").textContent = "已检测到客户端";
-      $("pane2State").textContent = "已检测到";
-      $("pane2State").className = "pane-state ok";
-      $("pane2Detected").textContent = `已定位目录：${data.detected.wow_forever_dir}`;
-      recommendedStep = 3;
-    } else if (hasStep1) {
-      $("chapBtn2").classList.add("is-current");
-      $("chapStatus2").textContent = "当前步骤";
-      $("pane2State").textContent = "当前步骤";
-      $("pane2State").className = "pane-state current";
-    } else {
-      $("chapStatus2").textContent = "等待第一步";
-      $("pane2State").textContent = "等待下载";
-      $("pane2State").className = "pane-state";
-    }
-
-    if (hasWow && hasDirect) {
-      $("chapBtn3").classList.add("is-done");
-      $("chapStatus3").textContent = "已配好，开机直进";
-      $("pane3State").textContent = "已配置";
-      $("pane3State").className = "pane-state ok";
-      $("heroContext").textContent = "全部配置已就绪";
-      $("heroTitle").textContent = "切回游戏模式即可进入艾泽拉斯";
-      $("heroDesc").textContent = "从 Steam 游戏库的原有入口或新建的直进快捷方式启动。";
-      $("btnHeroPrimary").textContent = "一键更新插件";
-      $("btnHeroPrimary").dataset.heroAction = "update";
-      $("btnHeroSecondary").textContent = "调整手柄方案";
-      $("btnHeroSecondary").dataset.heroAction = "goto3";
-    } else if (hasWow) {
-      $("chapBtn3").classList.add("is-current");
-      $("chapStatus3").textContent = "当前步骤";
-      $("pane3State").textContent = "当前步骤";
-      $("pane3State").className = "pane-state current";
-      $("heroContext").textContent = "已检测到游戏客户端";
-      $("heroTitle").textContent = "已找到《无限》，可直接配置手柄";
-      $("heroDesc").textContent = hasStep1 ? "若战网未识别游戏，请在战网中定位已有游戏目录。" : "如需战网，请先执行第一步，再在战网中定位已有游戏。";
-      $("btnHeroPrimary").textContent = "查看配置范围";
-      $("btnHeroPrimary").dataset.heroAction = "step3";
-      $("btnHeroSecondary").textContent = "对比三种手柄方案";
-      $("btnHeroSecondary").dataset.heroAction = "goto3";
-    } else if (hasStep1) {
-      $("heroContext").textContent = "第一步已完成";
-      $("heroTitle").textContent = "打开国服战网下载《魔兽世界：无限》";
-      $("heroDesc").textContent = "重启 Steam 后在游戏库登录战网安装游戏，下载完成回到这里执行第三步。";
-      $("btnHeroPrimary").textContent = "重启 Steam 去下载";
-      $("btnHeroPrimary").dataset.heroAction = "step2";
-      $("btnHeroSecondary").textContent = "预览第三步手柄方案";
-      $("btnHeroSecondary").dataset.heroAction = "goto3";
-    } else {
-      $("chapStatus3").textContent = "可选三种手柄方案";
-      $("pane3State").textContent = "待配置";
-      $("pane3State").className = "pane-state";
-      $("heroContext").textContent = "Steam Deck 国服三步直装";
-      $("heroTitle").textContent = "三步在掌机畅玩《魔兽世界：无限》";
-      $("heroDesc").textContent = "自动配置国服战网、手柄界面与中文语音，无需打开终端或输入命令。";
-      $("btnHeroPrimary").textContent = "开始第 1 步：安装国服战网";
-      $("btnHeroPrimary").dataset.heroAction = "step1";
-      $("btnHeroSecondary").textContent = "查看第 3 步手柄方案";
-      $("btnHeroSecondary").dataset.heroAction = "goto3";
-    }
-
-    if (data.detected.battlenet_exe && !hasStep1) {
-      $("chapStatus1").textContent = "已找到战网";
-      $("pane1State").textContent = "已找到战网";
-      if (!hasWow) {
-        $("heroTitle").textContent = "已找到战网，沿用现有容器";
-        $("heroDesc").textContent = "请用原来的战网入口定位或下载《无限》，无需新建战网入口。";
-        $("btnHeroPrimary").textContent = "复用战网";
-      }
-    }
-    if (hasWow && !hasDirect && data.detected.battlenet_exe) {
-      $("heroTitle").textContent = "已找到战网和《无限》";
-      $("heroDesc").textContent = "直接配置手柄和插件，保留已有快捷方式。";
-    }
-    if (mode === "addons") {
-      $("heroTitle").textContent = "保留原启动方式，配置手柄和插件";
-      $("heroDesc").textContent = "沿用现有游戏目录，不新建 Steam 入口，跳过战网和 Decky。";
-      $("btnHeroPrimary").textContent = "配置手柄和插件";
-      $("btnHeroPrimary").dataset.heroAction = "step3";
-    }
-    if (!app.userPickedStep) {
-      setActiveStep(recommendedStep);
-    }
-
+    renderSetup();
     renderProfileSpec();
 
     const okCount = data.diagnostics.filter((d) => d.ok).length;
-    $("tileDiagDesc").textContent = `当前通过 ${okCount} / ${data.diagnostics.length} 项环境检查。`;
-    $("tileBackupDesc").textContent = data.backups.length
-      ? `已有 ${data.backups.length} 份配置快照，可随时一键还原。`
-      : "一键备份或恢复 AddOns 与 WTF 角色布局。";
-    $("tileMirrorDesc").textContent = `当前下载源：${data.state.mirror_id || "auto"}。`;
-
-    if (data.remote_assist.active) {
-      $("dockAssistText").textContent = "断开远程协助";
-      $("tileAssistDesc").textContent = `运行中（端口 ${data.remote_assist.remote_port}），点击可断开。`;
-    } else {
-      $("dockAssistText").textContent = "临时远程协助";
-      $("tileAssistDesc").textContent = "建立加密反向 SSH 协助通道，结束后即断零残留。";
-    }
+    $("tileDiagDesc").textContent = `${okCount} / ${data.diagnostics.length}`;
+    $("tileBackupDesc").textContent = data.backups.length ? `${data.backups.length} 份` : "";
+    $("tileMirrorDesc").textContent = data.state.mirror_id === "auto" ? "自动" : data.state.mirror_id;
+    const assist = data.remote_assist;
+    $("dockAssistText").textContent = assist.active ? "断开远程协助" : "临时远程协助";
+    $("tileAssistDesc").textContent = assist.active ? `端口 ${assist.remote_port}` : "";
 
     setJobState(Boolean(data.job && data.job.running), data.job ? data.job.title : "");
   }
 
+  function detectionPath(path) {
+    return app.wowDirOverride ? path + "?wow_dir=" + encodeURIComponent(app.wowDirOverride) : path;
+  }
+
   async function refreshState() {
     try {
-      const data = await apiGet("/api/state");
+      const override = app.wowDirOverride;
+      const data = await apiGet(detectionPath("/api/state"));
+      if (override !== app.wowDirOverride) return false;
       renderState(data);
+      return true;
     } catch (err) {
       showToast(`刷新状态失败: ${err.message}`, "error");
+      return false;
     }
   }
 
-  // 顶部导航切换
-  document.querySelectorAll(".nav-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const mode = tab.dataset.mode;
-      document.querySelectorAll(".nav-tab").forEach((t) => {
-        t.classList.toggle("active", t === tab);
-        t.setAttribute("aria-selected", t === tab ? "true" : "false");
-      });
-      document.querySelectorAll(".view").forEach((v) => {
-        v.classList.toggle("active", v.id === `view-${mode}`);
-      });
-    });
-  });
+  let checkingGame = false;
+  async function checkForGame() {
+    const snapshot = app.data;
+    const override = app.wowDirOverride;
+    const waiting = () => snapshot && app.data === snapshot && override === app.wowDirOverride &&
+      !app.jobRunning && !$("modalBackdrop").classList.contains("open");
+    if (checkingGame || !waiting()) return;
 
-  // 左侧三步切换
-  document.querySelectorAll(".chapter-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      app.userPickedStep = true;
-      setActiveStep(parseInt(btn.dataset.step, 10));
-    });
-  });
+    checkingGame = true;
+    try {
+      const probe = await apiGet(detectionPath("/api/game-detection"));
+      if (!waiting()) return;
+      const { detected } = snapshot;
+      if (probe.status === detected.game_status && probe.wow_forever_dir === detected.wow_forever_dir &&
+          probe.battlenet_exe === detected.battlenet_exe) {
+        detected.download_progress = probe.download_progress;
+        renderDownload(detected);
+        return;
+      }
+      const data = await apiGet(detectionPath("/api/state"));
+      if (waiting()) renderState(data);
+    } catch (_) {
+      // 临时读盘或连接失败时静默重试，手动检测仍会显示错误。
+    } finally {
+      checkingGame = false;
+    }
+  }
 
-  // Hero 主次按钮
-  $("btnHeroPrimary").addEventListener("click", () => {
-    const act = $("btnHeroPrimary").dataset.heroAction || "step1";
-    if (act === "step1") $("btnRunStep1").click();
-    else if (act === "step2") $("btnStep2Restart").click();
-    else if (act === "step3") $("btnRunStep3").click();
-    else if (act === "update") $("btnQuickUpdateAddons").click();
-  });
-
-  $("btnHeroSecondary").addEventListener("click", () => {
-    app.userPickedStep = true;
-    setActiveStep(3);
-  });
-
-  // 模拟预览切换与日志抽屉
   $("btnDryRunToggle").addEventListener("click", () => {
     app.dryRun = !app.dryRun;
     syncDryRunUI();
@@ -487,13 +474,13 @@
   $("btnClearLog").addEventListener("click", () => { $("logBody").innerHTML = ""; });
 
   // 手柄风格与流畅度切换
-  document.querySelectorAll("#profileSeg .seg-btn").forEach((btn) => {
+  document.querySelectorAll("[data-profile]").forEach((btn) => {
     btn.addEventListener("click", () => {
       app.profile = btn.dataset.profile;
       renderProfileSpec();
     });
   });
-  document.querySelectorAll("#presetSeg .seg-chip").forEach((btn) => {
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       app.preset = btn.dataset.preset;
       renderProfileSpec();
@@ -526,32 +513,43 @@
     });
   });
   $("btnStep2Recheck").addEventListener("click", async () => {
-    await refreshState();
-    showToast(app.data?.detected?.wow_forever_dir ? "已检测到游戏客户端，可进入第三步" : "暂未检测到游戏目录，下载完成后再试");
+    if (!app.data) return init();
+    if (!await refreshState()) return;
+    showToast("《无限》" + downloadLabels[app.data.detected.game_status]);
   });
   $("btnPickWowDir").addEventListener("click", async () => {
     const p = await pickHostPath("directory");
     if (p) {
       app.wowDirOverride = p;
+      app.data.detected.game_status = "unknown";
+      renderSetup();
+      if (!await refreshState()) return;
       showToast(`已指定目录：${p}`, "ok");
     }
   });
   $("btnRunStep3").addEventListener("click", () => {
     const path = app.wowDirOverride || app.data.detected.wow_forever_dir;
     if (!path && !app.dryRun) return showEnvironment();
+    const progress = app.data.detected.game_status;
+    if (!app.dryRun && ["incomplete", "paused"].includes(progress)) {
+      return showToast("战网安装尚未完成，请等待下载和更新结束。");
+    }
+    const manualCheck = !app.dryRun && progress !== "complete";
     const addonsOnly = app.data.environment.mode === "addons";
     openModal({
       title: "确认配置范围",
       html: `<div class="env-hint">${escapeHtml(path || "预演目录")}</div>
+        ${manualCheck ? "<p>无法自动确认下载状态。请先在战网确认《无限》已下载完成。</p>" : ""}
         <p>先备份 AddOns 和 WTF，默认仅补齐缺失插件、手柄模板和缺失的 Config.wtf。</p>
         <p>${addonsOnly ? "保留原启动方式，跳过 Decky。" : "确认原容器后只补《无限》直进入口，不新增战网入口。还会补齐封面和中文输入插件，请先退出 Steam 和游戏。"}</p>
         <label><input type="checkbox" id="overwriteExisting"> 替换同名插件，应用画质和账号预设</label>`,
       buttons: [
         { label: "取消", onClick: closeModal },
-        { label: app.dryRun ? "预演" : "开始配置", className: "btn-primary", onClick: () => {
+        { label: app.dryRun ? "预演" : manualCheck ? "确认已下载并配置" : "开始配置", className: "btn-primary", onClick: () => {
           const overwrite = $("overwriteExisting").checked;
           closeModal();
           runAction("phase2", { wow_dir: path, profile: app.profile, preset: app.preset, overwrite,
+            download_confirmed: manualCheck,
             install_decky_input: !addonsOnly, decky_manager: "skip" }, "配置手柄与插件");
         }},
       ],
@@ -662,9 +660,7 @@
     });
   }
   $("btnQuickAssist").addEventListener("click", showAssistModal);
-  $("tileAssist").addEventListener("click", showAssistModal);
 
-  // 更多工具页弹窗绑定
   $("tileHeybox").addEventListener("click", () => {
     openModal({
       title: "挂载黑盒工坊",
@@ -883,28 +879,21 @@
   $("tileMirror").addEventListener("click", () => {
     const mirrors = app.data?.mirrors || [];
     const cur = app.data?.state?.mirror_id || "auto";
-    const opts = [`<option value="auto" ${cur === "auto" ? "selected" : ""}>auto · 自动测速择优</option>`]
-      .concat(
-        mirrors.map(
-          (m) => `<option value="${escapeHtml(m.id)}" ${cur === m.id ? "selected" : ""}>${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`
-        )
-      )
-      .join("");
+    const choices = [["auto", "自动测速择优"], ...mirrors.map((m) => [m.id, m.name])];
+    const selected = choices.some(([id]) => id === cur) ? cur : "auto";
     openModal({
       title: "下载加速源设置",
-      html: `
-        <div class="m-field">
-          <label>选择已保存的下载源</label>
-          <div class="m-row">
-            <select class="m-select" id="mMirrorSel">${opts}</select>
-            <button class="ghost-btn" id="mApplyMirror" type="button">切换</button>
-          </div>
+      html: `<div class="mirror-settings">
+        <div>
+          ${radioChoices("mMirrorSel", "选择下载源", choices, selected)}
+          <button class="btn-secondary" id="mApplyMirror" type="button">切换到所选源</button>
         </div>
-        <hr style="border:none;border-top:1px solid var(--border-subtle);margin:16px 0;" />
-        <div class="m-field"><label>新增自定义加速源前缀</label><input class="m-input" id="mCustomUrl" placeholder="http://你的加速地址:18080/gh/" /></div>
-        <div class="m-field"><label>鉴权 Token（可选）</label><input class="m-input" id="mCustomToken" type="password" placeholder="无则留空" /></div>
-        <div class="m-field"><label>远程扩展清单 URL（可选）</label><input class="m-input" id="mCustomManifest" placeholder="无则留空" /></div>
-      `,
+        <div>
+          <div class="m-field"><label for="mCustomUrl">自建加速源前缀</label><input class="m-input" id="mCustomUrl" placeholder="http://你的加速地址:18080/gh/" /></div>
+          <div class="m-field"><label for="mCustomToken">鉴权 Token（可选）</label><input class="m-input" id="mCustomToken" type="password" placeholder="无则留空" /></div>
+          <div class="m-field"><label for="mCustomManifest">远程扩展清单 URL（可选）</label><input class="m-input" id="mCustomManifest" placeholder="无则留空" /></div>
+        </div>
+      </div>`,
       buttons: [
         { label: "移除自建源", onClick: () => { closeModal(); runAction("remove_mirror", { mirror_id: "custom" }, "移除自建源"); } },
         {
@@ -929,7 +918,7 @@
       ],
     });
     $("mApplyMirror").addEventListener("click", () => {
-      const mirror_id = $("mMirrorSel").value;
+      const mirror_id = $("mMirrorSel").querySelector(":checked").value;
       closeModal();
       runAction("select_mirror", { mirror_id }, "切换下载源");
     });
@@ -989,7 +978,6 @@
         setJobState(false);
         if (msg.action === "environment" && !app.dryRun) {
           app.wowDirOverride = "";
-          app.userPickedStep = false;
         }
         appendLog(`完成：${msg.title || msg.action}`, "ok");
         showToast(msg.summary || "已完成", "ok");
@@ -1014,16 +1002,30 @@
     });
   }
 
+  const gameTimer = setInterval(() => {
+    if (app.data?.detected.game_status !== "complete") checkForGame();
+  }, 10000);
+  window.addEventListener("focus", checkForGame);
   setInterval(() => { apiPost("/api/heartbeat", {}).catch(() => {}); }, 5000);
   window.addEventListener("pagehide", () => {
+    clearInterval(gameTimer);
+    window.removeEventListener("focus", checkForGame);
     if (navigator.sendBeacon) {
       navigator.sendBeacon(`/api/shutdown?token=${encodeURIComponent(TOKEN)}`, "");
     }
   });
 
-  (async function init() {
-    connectSSE();
-    await refreshState();
+  async function init() {
+    setJobState(false);
+    $("btnDryRunToggle").disabled = true;
+    if (!await refreshState()) {
+      selectTab($("setupTab"));
+      $("heroTitle").textContent = "暂时无法检测游戏环境";
+      $("heroDesc").textContent = "点击「重新检测」再试一次。";
+      $("btnStep2Recheck").disabled = false;
+      return;
+    }
+    $("btnDryRunToggle").disabled = false;
     if (app.data?.platform?.default_dry_run) {
       app.dryRun = true;
       syncDryRunUI();
@@ -1036,5 +1038,8 @@
     const env = app.data?.environment;
     if (env && !env.configured && Object.values(env.candidates).some(items => items.length)) showEnvironment();
     if (app.data && !app.dryRun) void checkStartupUpdate();
-  })();
+  }
+
+  connectSSE();
+  init();
 })();

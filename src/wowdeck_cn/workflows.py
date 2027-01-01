@@ -237,7 +237,7 @@ def run_phase1_prepare_battlenet(
                    else f"重启 Steam 后打开国服战网（AppID {appid}）。")
     next_steps = (f"兼容层：{proton_name}\n容器：{paths.prefix_dir}\n"
                   f"{launch_hint}\n{hint}\n"
-                  "随后可直接配置手柄和插件。")
+                  "请等待战网下载和更新完成，再配置手柄和插件。")
     ui.info("阶段一完成", next_steps)
     return {"appid": appid, "proton_name": proton_name, "exe": str(target_exe)}
 

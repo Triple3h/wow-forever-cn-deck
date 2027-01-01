@@ -1,6 +1,6 @@
 {
-  "version": "0.4.1",
+  "version": "0.5.0",
   "repo": "Triple3h/wow-forever-cn-deck",
   "branch": "main",
-  "notes": "工具箱改用独立窗口，不再打开浏览器，改过快捷方式的玩家请用新版 install.sh 升级以保留自定义设置。"
+  "notes": "工具箱改用适配 Steam Deck 的三标签页布局，自动显示《无限》下载进度，优先复用原战网容器，并在启动时检查工具箱更新。"
 }
